@@ -5,11 +5,8 @@ export default function robots(): MetadataRoute.Robots {
     rules: [
       {
         userAgent: "*",
-        allow: "/",
-        disallow: ["/admin/", "/api/"],
+        disallow: "/",
       },
     ],
-    sitemap: "https://sign.studiohappens.tech/sitemap.xml",
-    host: "https://sign.studiohappens.tech",
   };
 }
