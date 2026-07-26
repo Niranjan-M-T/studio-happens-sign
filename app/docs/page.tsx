@@ -43,9 +43,9 @@ const howToSchema = {
   "@context": "https://schema.org",
   "@type": "HowTo",
   "@id": "https://sign.studiohappens.tech/docs#self-hosting",
-  name: "How to self-host Studio Happens Sign",
+  name: "How to self-host Open Sign",
   description:
-    "Step-by-step guide for deploying your own copy of Studio Happens Sign on Render using two Supabase projects.",
+    "Step-by-step guide for deploying your own copy of Open Sign, the self-hosted single-tenant e-signature app, on Render or any Node host with one Supabase project.",
   step: [
     {
       "@type": "HowToStep",
@@ -56,44 +56,38 @@ const howToSchema = {
     {
       "@type": "HowToStep",
       position: 2,
-      name: "Set up the control plane Supabase project",
-      text: "Create a Supabase project at supabase.com, enable email auth, and run db/control-schema.sql in the SQL editor. This project holds the agencies table.",
+      name: "Set up Supabase",
+      text: "Create one Supabase project, run db/schema.sql in the SQL editor, and create a private storage bucket named documents.",
     },
     {
       "@type": "HowToStep",
       position: 3,
-      name: "Set up the data plane Supabase project",
-      text: "Create a second Supabase project, run db/schema.sql, and create a private storage bucket named 'documents'. This project holds PDF files and signature data.",
+      name: "Generate your admin password hash",
+      text: "Run npm run hash-password -- \"your-password\" and save the output as ADMIN_PASSWORD_HASH.",
     },
     {
       "@type": "HowToStep",
       position: 4,
-      name: "Get a Resend API key",
-      text: "Create an account at resend.com and generate an API key. The free tier handles 3,000 emails per month.",
+      name: "Set environment variables",
+      text: "Copy .env.example to .env.local and fill in SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, ADMIN_PASSWORD_HASH, and AUTH_SECRET.",
     },
     {
       "@type": "HowToStep",
       position: 5,
-      name: "Set environment variables",
-      text: "Copy .env.example to .env.local and fill in values for both Supabase projects, your Resend key, ENCRYPTION_KEY (32-byte base64), and AUTH_SECRET.",
+      name: "Deploy",
+      text: "Push to Render (the repo includes a render.yaml blueprint) or any host that runs npm run build and npm start, and add the environment variables in the dashboard.",
     },
     {
       "@type": "HowToStep",
       position: 6,
-      name: "Deploy to Render",
-      text: "Create a new Web Service on Render, connect your GitHub fork, set Node environment, npm run build / npm start, add all env vars, and deploy.",
+      name: "Optionally add email notifications",
+      text: "Get a free Resend API key and set RESEND_API_KEY to email the signed PDF automatically when a client signs.",
     },
     {
       "@type": "HowToStep",
       position: 7,
-      name: "Create the guest-documents bucket",
-      text: "In your control plane Supabase, create a private bucket named guest-documents and set GUEST_STORAGE_BUCKET=guest-documents in Render.",
-    },
-    {
-      "@type": "HowToStep",
-      position: 8,
-      name: "Set up daily cleanup",
-      text: "Set CLEANUP_SECRET in Render, then use cron-job.org to call /api/cleanup?secret=VALUE once per day.",
+      name: "Optionally set up retention cleanup",
+      text: "Set DOCUMENT_RETENTION_DAYS and CLEANUP_SECRET, then use a free cron service to call /api/cleanup?secret=VALUE daily.",
     },
   ],
 };
@@ -108,7 +102,7 @@ const troubleshootingSchema = {
       name: "Why does the upload show 'Bucket not found'?",
       acceptedAnswer: {
         "@type": "Answer",
-        text: "The HOSTED_SUPABASE_URL in your environment variables is either using http:// instead of https://, or the service key does not match the JWT secret of your Supabase instance. Change the URL to https:// and verify the service key in your Supabase project settings under API.",
+        text: "On Studio Happens hosting this usually means the platform's shared Supabase had a temporary outage; try again in a minute. Self-hosting Open Sign, it means SUPABASE_URL is wrong or the documents bucket has not been created yet.",
       },
     },
     {
@@ -116,7 +110,7 @@ const troubleshootingSchema = {
       name: "Why does the admin dashboard show 'Connect your database first'?",
       acceptedAnswer: {
         "@type": "Answer",
-        text: "Your account is in BYO mode and no Supabase connection has been configured. Go to Settings, paste your Supabase project URL and service-role key, and click Save. If you are on Studio Happens hosting, the admin can toggle your account to hosted mode.",
+        text: "Your account is in bring-your-own mode and no Supabase connection has been saved yet. Go to Settings, paste your Supabase project URL and service-role key, and save. You can also switch to Studio Happens hosting from the same page.",
       },
     },
     {
@@ -124,7 +118,7 @@ const troubleshootingSchema = {
       name: "Why are email notifications not arriving after a client signs?",
       acceptedAnswer: {
         "@type": "Answer",
-        text: "Email notifications require a Resend API key. Add it in Settings under Email notifications. If you added the key and still get no emails, check that the From address domain is verified in your Resend dashboard, and that the document has at least one email in the Notify field.",
+        text: "Email needs a Resend API key. Add one in Settings, then confirm the document has at least one address in its Notify field and that your From address domain is verified in Resend.",
       },
     },
     {
@@ -132,15 +126,15 @@ const troubleshootingSchema = {
       name: "Why does the signing link show a 404 or document not found?",
       acceptedAnswer: {
         "@type": "Answer",
-        text: "Documents are deleted 30 days after uploading. If the document is within its 30-day window, check that the signing URL has not been truncated when copying. The token at the end of the URL must be complete.",
+        text: "Documents are deleted 30 days after upload, so an old link stops working on its own. If the document should still exist, check that the full URL was copied. The signing token at the end must be complete.",
       },
     },
     {
       "@type": "Question",
-      name: "Why does guest mode fail with a storage error?",
+      name: "Why does a document upload fail with what looks like a CORS error?",
       acceptedAnswer: {
         "@type": "Answer",
-        text: "Guest mode uses a separate bucket in the control plane Supabase. Create a private bucket named guest-documents in that project and set GUEST_STORAGE_BUCKET=guest-documents in your environment variables.",
+        text: "The browser uploads the PDF straight to Supabase storage. If a reverse proxy in front of it (nginx, a load balancer) rejects the request for an unrelated reason, such as a file size limit, its error page often has no CORS header, and the browser reports it as a CORS block instead of showing the real cause. Test the same upload URL directly with curl to see the actual status code.",
       },
     },
   ],
@@ -240,13 +234,12 @@ const navItems = [
   { href: "#byo-supabase", label: "Bring your own Supabase" },
   { href: "#self-hosting", label: "Self-hosting" },
   { href: "#sh-step-1", label: "Step 1: Fork the repo" },
-  { href: "#sh-step-2", label: "Step 2: Control plane" },
-  { href: "#sh-step-3", label: "Step 3: Data plane" },
-  { href: "#sh-step-4", label: "Step 4: Resend" },
-  { href: "#sh-step-5", label: "Step 5: Env vars" },
-  { href: "#sh-step-6", label: "Step 6: Deploy" },
-  { href: "#sh-step-7", label: "Step 7: Guest mode" },
-  { href: "#sh-step-8", label: "Step 8: Cleanup cron" },
+  { href: "#sh-step-2", label: "Step 2: Supabase setup" },
+  { href: "#sh-step-3", label: "Step 3: Admin password" },
+  { href: "#sh-step-4", label: "Step 4: Env vars" },
+  { href: "#sh-step-5", label: "Step 5: Deploy" },
+  { href: "#sh-step-6", label: "Step 6: Email (optional)" },
+  { href: "#sh-step-7", label: "Step 7: Cleanup (optional)" },
   { href: "#troubleshooting", label: "Troubleshooting" },
 ];
 
@@ -366,7 +359,7 @@ export default function DocsPage() {
                 <ul className="ml-4 list-disc space-y-1">
                   <li>Use Studio Happens hosting (if enabled by the platform admin)</li>
                   <li>
-                    Connect your own Supabase project — see{" "}
+                    Connect your own Supabase project, see{" "}
                     <a href="#byo-supabase" className="text-accent hover:underline">Bring your own Supabase</a>
                   </li>
                 </ul>
@@ -390,16 +383,16 @@ export default function DocsPage() {
                 </p>
                 <ul className="ml-4 list-disc space-y-1.5">
                   <li>
-                    <span className="font-medium text-white">Signature</span> — a drawn signature box your client fills in
+                    <span className="font-medium text-white">Signature:</span> a drawn signature box your client fills in
                   </li>
                   <li>
-                    <span className="font-medium text-white">Name</span> — a text field the signer types their name into
+                    <span className="font-medium text-white">Name:</span> a text field the signer types their name into
                   </li>
                   <li>
-                    <span className="font-medium text-white">Date</span> — auto-filled with the date the document is signed
+                    <span className="font-medium text-white">Date:</span> filled in automatically with the date the document is signed
                   </li>
                   <li>
-                    <span className="font-medium text-white">Agency signature</span> — your saved agency signature, stamped automatically at signing time (no extra step required)
+                    <span className="font-medium text-white">Agency signature:</span> your saved agency signature, stamped in automatically at signing time with no extra step
                   </li>
                 </ul>
                 <p>Drag fields to reposition them. Click a field and press the delete icon to remove it.</p>
@@ -408,7 +401,7 @@ export default function DocsPage() {
 
               <SubSection id="send" title="Sending the link and after signing">
                 <p>
-                  Click "Send" to generate a signing link. Copy the link and send it to your client by email, WhatsApp, or however you prefer. There&apos;s nothing else to set up — the link works immediately.
+                  Click "Send" to generate a signing link. Copy it and send it to your client by email, WhatsApp, or however you prefer. There&apos;s nothing else to set up. The link works right away.
                 </p>
                 <p>
                   When the client opens the link, they see the PDF with all fields highlighted. They draw their signature with a mouse or finger, fill any name or date fields, and hit Submit.
@@ -505,16 +498,28 @@ export default function DocsPage() {
             {/* ── Self-hosting ── */}
             <Section id="self-hosting" title="Self-hosting">
               <p className="text-sm leading-relaxed text-white/70">
-                Studio Happens Sign is MIT-licensed. You can run your own copy on any Node.js host. The guide below uses Render, but Vercel, Railway, and Fly.io all work with minor adjustments.
+                Studio Happens Sign itself is a multi-tenant platform, but if you want to run your own copy, use{" "}
+                <a
+                  href="https://github.com/Niranjan-M-T/open-sign"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-accent hover:underline"
+                >
+                  Open Sign
+                </a>
+                , the single-tenant version built for exactly this. One admin, one Supabase project, no multi-account
+                complexity. It&apos;s MIT-licensed and runs on any Node.js host. The guide below uses Render, since
+                the repo ships a ready-made Render blueprint, but Vercel, Railway, and Fly.io all work with minor
+                changes.
               </p>
 
               <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-5 text-sm text-white/70">
                 <p className="font-semibold text-white">What you need</p>
                 <ul className="mt-3 ml-4 list-disc space-y-1">
-                  <li>A GitHub account (to fork the repo)</li>
-                  <li>Two Supabase projects: one for the control plane, one for document storage</li>
-                  <li>A Resend account for sending verification and notification emails</li>
-                  <li>A hosting platform (Render free tier works)</li>
+                  <li>A GitHub account, to fork the repo</li>
+                  <li>One Supabase project (the free tier is enough)</li>
+                  <li>A hosting platform (Render&apos;s free tier works)</li>
+                  <li>Optionally, a Resend account if you want the signed PDF emailed automatically</li>
                 </ul>
               </div>
 
@@ -529,49 +534,25 @@ export default function DocsPage() {
                   >
                     github.com/Niranjan-M-T/open-sign
                   </a>{" "}
-                  and clone it locally. All environment variables are injected at runtime, so you don&apos;t need to touch the source code to deploy.
+                  and clone it locally.
                 </p>
                 <CodeBlock>{`git clone https://github.com/<your-username>/open-sign.git
 cd open-sign
 npm install`}</CodeBlock>
               </SubSection>
 
-              <SubSection id="sh-step-2" title="Step 2: Control plane Supabase">
+              <SubSection id="sh-step-2" title="Step 2: Set up Supabase">
                 <p>
-                  The control plane holds only agency accounts, encrypted connection settings, and reusable signatures. Documents do not live here.
+                  Open Sign uses one Supabase project for everything: the documents table and the PDF files in
+                  storage.
                 </p>
                 <ol className="ml-4 list-decimal space-y-1.5">
                   <li>
-                    Create a new project at{" "}
+                    Create a project at{" "}
                     <a href="https://supabase.com" target="_blank" rel="noopener noreferrer" className="text-accent hover:underline">
                       supabase.com
                     </a>
                   </li>
-                  <li>Go to Authentication &rarr; Providers and make sure Email is enabled</li>
-                  <li>
-                    In the SQL editor, run the contents of{" "}
-                    <a
-                      href="https://github.com/Niranjan-M-T/open-sign/blob/master/db/schema.sql"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-accent hover:underline"
-                    >
-                      db/schema.sql
-                    </a>
-                  </li>
-                  <li>Go to Project Settings &rarr; API and note down the Project URL, anon key, and service-role key</li>
-                </ol>
-                <Callout type="info">
-                  Supabase Auth handles email verification for sign-up and password resets. The verification emails use your <InlineCode>RESEND_API_KEY</InlineCode> — set that in Step 4 before testing.
-                </Callout>
-              </SubSection>
-
-              <SubSection id="sh-step-3" title="Step 3: Data plane Supabase">
-                <p>
-                  The data plane holds <InlineCode>documents</InlineCode> and <InlineCode>signature_fields</InlineCode> rows, plus the PDF files in storage. You can use a second supabase.com project or self-host one on a VPS.
-                </p>
-                <ol className="ml-4 list-decimal space-y-1.5">
-                  <li>Create a second Supabase project</li>
                   <li>
                     In the SQL editor, run{" "}
                     <a
@@ -584,142 +565,127 @@ npm install`}</CodeBlock>
                     </a>
                   </li>
                   <li>
-                    In Storage, click "New bucket", name it <InlineCode>documents</InlineCode>, and keep Public off
+                    In Storage, create a private bucket named <InlineCode>documents</InlineCode>. Set its file size
+                    limit to 25 MB and restrict the allowed MIME type to <InlineCode>application/pdf</InlineCode>,
+                    so a stolen upload link can&apos;t be used to flood your storage with arbitrary files.
                   </li>
-                  <li>Go to Project Settings &rarr; API and note down the Project URL and service-role key</li>
-                </ol>
-                <Callout type="warn">
-                  If you self-host the data plane on Coolify or another VPS, use the public-facing HTTPS URL for <InlineCode>HOSTED_SUPABASE_URL</InlineCode>, not the internal container URL. POST requests to an <InlineCode>http://</InlineCode> URL that redirects to HTTPS will fail for storage operations because HTTP 301 redirects convert POST to GET.
-                </Callout>
-              </SubSection>
-
-              <SubSection id="sh-step-4" title="Step 4: Resend API key">
-                <p>
-                  Resend sends two types of emails: auth OTP codes (sign-up verification, password changes) and signed PDF notifications (when a client signs a document).
-                </p>
-                <ol className="ml-4 list-decimal space-y-1.5">
-                  <li>
-                    Create an account at{" "}
-                    <a href="https://resend.com" target="_blank" rel="noopener noreferrer" className="text-accent hover:underline">
-                      resend.com
-                    </a>{" "}
-                    (free tier: 3,000 emails/month)
-                  </li>
-                  <li>Go to API Keys and create one with send permissions</li>
-                  <li>
-                    Optionally verify a custom domain in Resend &rarr; Domains so you can send from your own address
-                  </li>
+                  <li>Go to Project Settings &rarr; API and note the Project URL and the service-role key</li>
                 </ol>
               </SubSection>
 
-              <SubSection id="sh-step-5" title="Step 5: Environment variables">
+              <SubSection id="sh-step-3" title="Step 3: Generate your admin password">
                 <p>
-                  Copy <InlineCode>.env.example</InlineCode> to <InlineCode>.env.local</InlineCode> for local development.
-                  On Render, add these in the Environment tab of your web service.
+                  Open Sign has a single administrator, protected by a password hash, not a database of user
+                  accounts.
                 </p>
-                <CodeBlock>{`# ── Control plane Supabase ──────────────────────────────────
-# Holds only the agencies table. No documents live here.
-NEXT_PUBLIC_SUPABASE_URL=https://xxxxxxxxxxxx.supabase.co
-NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJ...
+                <CodeBlock>{`npm run hash-password -- "your-password"`}</CodeBlock>
+                <p>
+                  This prints a bcrypt hash. Save it as <InlineCode>ADMIN_PASSWORD_HASH</InlineCode> in the next
+                  step. The plain password itself never gets stored anywhere.
+                </p>
+              </SubSection>
+
+              <SubSection id="sh-step-4" title="Step 4: Environment variables">
+                <p>
+                  Copy <InlineCode>.env.example</InlineCode> to <InlineCode>.env.local</InlineCode> for local
+                  development. On Render, add the same values in the Environment tab of your web service.
+                </p>
+                <CodeBlock>{`# ── Supabase (your single project) ─────────────────────────
+SUPABASE_URL=https://xxxxxxxxxxxx.supabase.co
 SUPABASE_SERVICE_ROLE_KEY=eyJ...
+SUPABASE_BUCKET=documents
 
-# ── Secrets ─────────────────────────────────────────────────
-# 32-byte base64 key for encrypting agency Supabase/Resend keys at rest.
-# Generate with:
-#   node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
-ENCRYPTION_KEY=
-
-# Random secret for signing session JWTs.
-# Generate with:
+# ── Admin auth ──────────────────────────────────────────────
+ADMIN_PASSWORD_HASH=      # from Step 3
+# Random secret used to sign the admin session cookie. Generate with:
 #   node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
 AUTH_SECRET=
 
-# ── Hosted data plane (optional) ────────────────────────────
-# A shared Supabase instance agencies can use without connecting their own.
-# Leave blank to disable the "use Studio Happens hosting" option.
-# Must be the HTTPS URL — http:// URLs break storage POST requests.
-HOSTED_SUPABASE_URL=https://api.your-domain.com
-HOSTED_SUPABASE_SERVICE_KEY=eyJ...
-HOSTED_SUPABASE_BUCKET=documents
+# ── Email (optional) ───────────────────────────────────────
+RESEND_API_KEY=
+RESEND_FROM=Open Sign <onboarding@resend.dev>
+NOTIFY_ALWAYS_CC=
 
-# ── Resend ──────────────────────────────────────────────────
-# Used for OTP emails (sign-up, password change) and signed PDF notifications.
-RESEND_API_KEY=re_...
-# From address — must match a domain verified in Resend, or leave as default.
-RESEND_FROM=Studio Happens Sign <hello@yourdomain.com>
-
-# ── Guest mode ──────────────────────────────────────────────
-# Separate bucket in the control plane Supabase for no-login guest documents.
-GUEST_STORAGE_BUCKET=guest-documents
-# Secret to protect the cleanup endpoint. Set this before going live.
+# ── Retention cleanup (optional) ───────────────────────────
+DOCUMENT_RETENTION_DAYS=
 CLEANUP_SECRET=
 
 # ── App ─────────────────────────────────────────────────────
-NEXT_PUBLIC_APP_URL=https://your-app.onrender.com`}</CodeBlock>
+NEXT_PUBLIC_APP_URL=https://your-app.onrender.com
+NEXT_PUBLIC_APP_NAME=Open Sign`}</CodeBlock>
+                <Callout type="info">
+                  Only <InlineCode>SUPABASE_URL</InlineCode>, <InlineCode>SUPABASE_SERVICE_ROLE_KEY</InlineCode>,{" "}
+                  <InlineCode>ADMIN_PASSWORD_HASH</InlineCode>, and <InlineCode>AUTH_SECRET</InlineCode> are
+                  required. Everything else has a sensible default or is safe to leave blank.
+                </Callout>
               </SubSection>
 
-              <SubSection id="sh-step-6" title="Step 6: Deploy to Render">
+              <SubSection id="sh-step-5" title="Step 5: Deploy">
+                <p>The repo includes a <InlineCode>render.yaml</InlineCode> blueprint, so on Render this is quick:</p>
                 <ol className="ml-4 list-decimal space-y-1.5">
                   <li>
                     Go to{" "}
                     <a href="https://render.com" target="_blank" rel="noopener noreferrer" className="text-accent hover:underline">
                       render.com
                     </a>{" "}
-                    and click New &rarr; Web Service
+                    and create a new Blueprint from your fork
                   </li>
-                  <li>Connect your GitHub fork</li>
-                  <li>
-                    Set the following:
-                    <ul className="mt-1.5 ml-4 list-disc space-y-1">
-                      <li>Runtime: Node</li>
-                      <li>Build command: <InlineCode>npm install && npm run build</InlineCode></li>
-                      <li>Start command: <InlineCode>npm start</InlineCode></li>
-                    </ul>
-                  </li>
-                  <li>Add all environment variables from Step 5 in the Environment tab</li>
-                  <li>Click Create Web Service</li>
+                  <li>Fill in the environment variables from Step 4 in the dashboard</li>
+                  <li>Deploy</li>
                 </ol>
                 <p>
-                  The first deploy takes a few minutes. Once it&apos;s live, go to <InlineCode>/admin/signup</InlineCode> on your new URL and create your account.
+                  On any other Node host, the build command is <InlineCode>npm install && npm run build</InlineCode>{" "}
+                  and the start command is <InlineCode>npm start</InlineCode>.
+                </p>
+                <p>
+                  Once it&apos;s live, open <InlineCode>/admin/login</InlineCode> on your new URL and sign in with
+                  the password you hashed in Step 3.
                 </p>
                 <Callout type="info">
-                  Render&apos;s free tier spins down after 15 minutes of inactivity. The first request after spin-down takes 30 to 60 seconds. For production use, upgrade to a paid instance or use Vercel, which doesn&apos;t spin down.
+                  Render&apos;s free tier spins down after 15 minutes of inactivity, and the next request takes 30
+                  to 60 seconds to wake it back up. Fine for testing, worth a paid instance (or a host that doesn&apos;t
+                  sleep) once clients depend on it.
                 </Callout>
               </SubSection>
 
-              <SubSection id="sh-step-7" title="Step 7: Create the guest-documents bucket">
+              <SubSection id="sh-step-6" title="Step 6: Email notifications (optional)">
                 <p>
-                  Guest mode (the no-login upload flow) uses a separate bucket in your control plane Supabase. Without this bucket, the guest page will error on upload.
+                  Set <InlineCode>RESEND_API_KEY</InlineCode> to have the signed PDF emailed automatically the
+                  moment a client signs.
                 </p>
                 <ol className="ml-4 list-decimal space-y-1.5">
-                  <li>Open your control plane Supabase and go to Storage</li>
                   <li>
-                    Create a private bucket named <InlineCode>guest-documents</InlineCode>
+                    Create a free account at{" "}
+                    <a href="https://resend.com" target="_blank" rel="noopener noreferrer" className="text-accent hover:underline">
+                      resend.com
+                    </a>{" "}
+                    (3,000 emails a month, no cost)
                   </li>
+                  <li>Create an API key with send permissions and set it as <InlineCode>RESEND_API_KEY</InlineCode></li>
                   <li>
-                    In Render, set <InlineCode>GUEST_STORAGE_BUCKET=guest-documents</InlineCode> and redeploy
+                    Optionally verify your own domain in Resend and set <InlineCode>RESEND_FROM</InlineCode>; without
+                    that, mail goes out from Resend&apos;s sandbox address, which works but some inboxes flag it
                   </li>
                 </ol>
               </SubSection>
 
-              <SubSection id="sh-step-8" title="Step 8: Set up daily cleanup">
+              <SubSection id="sh-step-7" title="Step 7: Retention cleanup (optional)">
                 <p>
-                  Documents auto-delete 30 days after upload. The deletion runs when <InlineCode>/api/cleanup</InlineCode> is called. You need an external cron job to call it daily.
+                  Left unset, Open Sign keeps every document forever. To auto-delete old ones, set{" "}
+                  <InlineCode>DOCUMENT_RETENTION_DAYS</InlineCode> (say, 30) and{" "}
+                  <InlineCode>CLEANUP_SECRET</InlineCode> to a random string, then call the cleanup endpoint on a
+                  schedule.
                 </p>
                 <ol className="ml-4 list-decimal space-y-1.5">
                   <li>
-                    In Render, set <InlineCode>CLEANUP_SECRET=some-random-string</InlineCode> and redeploy
-                  </li>
-                  <li>
-                    Go to{" "}
+                    Create a free account at{" "}
                     <a href="https://cron-job.org" target="_blank" rel="noopener noreferrer" className="text-accent hover:underline">
                       cron-job.org
-                    </a>{" "}
-                    and create a free account
+                    </a>
                   </li>
                   <li>
-                    Create a cron job with a daily schedule targeting:
-                    <CodeBlock>{`https://your-app.onrender.com/api/cleanup?secret=some-random-string`}</CodeBlock>
+                    Set up a daily job hitting:
+                    <CodeBlock>{`https://your-app.onrender.com/api/cleanup?secret=your-cleanup-secret`}</CodeBlock>
                   </li>
                 </ol>
               </SubSection>
@@ -749,157 +715,134 @@ NEXT_PUBLIC_APP_URL=https://your-app.onrender.com`}</CodeBlock>
               <div className="space-y-3">
 
                 <TroubleshootItem q='"Bucket not found" when uploading a document'>
+                  <p className="font-medium text-white/90">On Studio Happens hosting:</p>
                   <p>
-                    This error comes from the storage API when the bucket name doesn&apos;t exist in the Supabase instance the app is connecting to. There are three common causes:
+                    This is almost always a temporary outage on the shared instance. Wait a minute and try again. If
+                    it keeps happening, let us know through the{" "}
+                    <Link href="/contact" className="text-accent hover:underline">Contact page</Link>.
                   </p>
-                  <p className="font-medium text-white/90 mt-2">For self-hosters with a hosted data plane:</p>
+                  <p className="font-medium text-white/90 mt-3">Self-hosting Open Sign:</p>
                   <p>
-                    Check that <InlineCode>HOSTED_SUPABASE_URL</InlineCode> uses <InlineCode>https://</InlineCode> and not <InlineCode>http://</InlineCode>. POST requests to an HTTP URL that redirects to HTTPS get downgraded to GET, causing the storage API to return "Bucket not found" instead of the upload URL.
+                    Check that <InlineCode>SUPABASE_URL</InlineCode> in your environment points at the right project
+                    and uses <InlineCode>https://</InlineCode>. Then open that Supabase project &rarr; Storage and
+                    confirm a private bucket named <InlineCode>documents</InlineCode> exists (or whatever you set{" "}
+                    <InlineCode>SUPABASE_BUCKET</InlineCode> to). If it&apos;s missing, create it and try again.
                   </p>
-                  <CodeBlock>{`# Wrong
-HOSTED_SUPABASE_URL=http://api-sign.your-domain.com
+                  <p className="mt-2">
+                    Supabase also returns this exact message when the service-role key doesn&apos;t match the
+                    project&apos;s JWT secret, not just when the bucket is genuinely missing. Copy{" "}
+                    <InlineCode>SUPABASE_SERVICE_ROLE_KEY</InlineCode> again from Project Settings &rarr; API if the
+                    bucket is confirmed to exist.
+                  </p>
+                </TroubleshootItem>
 
-# Correct
-HOSTED_SUPABASE_URL=https://api-sign.your-domain.com`}</CodeBlock>
-                  <p className="font-medium text-white/90 mt-3">Wrong service key:</p>
+                <TroubleshootItem q='Upload fails with what looks like a CORS error ("No Access-Control-Allow-Origin")'>
                   <p>
-                    Supabase storage returns "Bucket not found" (not "Unauthorized") when the JWT is signed with the wrong secret. Go to your Supabase project &rarr; Project Settings &rarr; API and copy the service-role key again. Paste it into <InlineCode>HOSTED_SUPABASE_SERVICE_KEY</InlineCode> in Render and redeploy.
+                    The browser uploads the PDF directly to Supabase storage using a signed URL, so this request
+                    never touches your own server. If something in front of Supabase, a reverse proxy, load
+                    balancer, or CDN, rejects the request for an unrelated reason, its error page usually carries no
+                    CORS header. The browser can&apos;t read the real status code, so it reports the generic CORS
+                    message instead of telling you what actually happened.
                   </p>
-                  <p className="font-medium text-white/90 mt-3">For BYO Supabase users:</p>
-                  <p>
-                    Open your Supabase project &rarr; Storage and confirm a bucket named <InlineCode>documents</InlineCode> exists and is set to private. If it doesn&apos;t exist, create it. The bucket name must match <InlineCode>agency.supabase_bucket</InlineCode> in your account settings (default: <InlineCode>documents</InlineCode>).
+                  <p className="mt-2">
+                    The most common real cause on a self-hosted VPS is a request body size limit. nginx defaults to
+                    about 1 MB, so any real PDF gets rejected with a <InlineCode>413</InlineCode> before it reaches
+                    Supabase, and that 413 page has no CORS header. Test directly with curl to see the real status:
                   </p>
+                  <CodeBlock>{`# Small body: reaches Supabase (expect 400, not a network error)
+curl -i -X PUT --data "test" "<your-signed-upload-url>"
+
+# ~2MB body: if this returns 413, your proxy is capping the body size
+head -c 2000000 /dev/zero | curl -i -X PUT --data-binary @- "<your-signed-upload-url>"`}</CodeBlock>
+                  <p className="mt-2">
+                    If you see <InlineCode>413</InlineCode>, raise the limit in your nginx config and reload:
+                  </p>
+                  <CodeBlock>{`# inside the http { } block of nginx.conf
+client_max_body_size 50m;`}</CodeBlock>
+                  <CodeBlock>{`sudo nginx -t && sudo systemctl reload nginx`}</CodeBlock>
+                  <Callout type="warn">
+                    Editing the config file alone doesn&apos;t apply it. nginx keeps serving the old limit until you
+                    reload.
+                  </Callout>
                 </TroubleshootItem>
 
                 <TroubleshootItem q='"Connect your database first" on the dashboard'>
                   <p>
-                    Your account is in BYO mode with no Supabase connection configured. Go to Settings and either:
+                    Your account is in bring-your-own mode with no Supabase connection saved yet. Go to Settings and
+                    either paste a Supabase project URL and service-role key, or switch to Studio Happens hosting
+                    from the same page.
                   </p>
-                  <ul className="ml-4 list-disc space-y-1 mt-2">
-                    <li>Paste a Supabase project URL and service-role key, then click Save</li>
-                    <li>Or ask the platform admin to switch your account to hosted mode</li>
-                  </ul>
                   <p className="mt-2">
-                    After saving, the Settings page runs a test query to confirm the connection works before accepting the key.
+                    Saving runs a test query first, so a bad key gets rejected immediately instead of failing later
+                    on your first upload.
                   </p>
                 </TroubleshootItem>
 
                 <TroubleshootItem q="Email notifications not arriving after a client signs">
-                  <p>Check these in order:</p>
+                  <p>Work through these in order:</p>
                   <ol className="ml-4 list-decimal space-y-1.5 mt-2">
+                    <li>Go to Settings and confirm the Resend key shows as connected</li>
+                    <li>Open the document and check it has at least one address in the Notify field</li>
+                    <li>In your Resend dashboard, check Emails for failed sends and the reason given</li>
                     <li>
-                      Go to Settings and confirm the Resend API key is saved. The field shows "connected" when a key is set.
-                    </li>
-                    <li>
-                      Check that the document has an email address in the Notify field. Open the document from the dashboard and check the notify addresses.
-                    </li>
-                    <li>
-                      In your Resend dashboard, go to Emails and look for any failed sends. Resend shows the error reason (e.g. invalid From address, domain not verified).
-                    </li>
-                    <li>
-                      If you&apos;re using a custom From address, verify that domain in Resend &rarr; Domains. Unverified domains cause sends to fail silently in some configurations.
+                      If you set a custom From address, confirm that domain is verified under Resend &rarr;
+                      Domains; unverified domains fail quietly in some setups
                     </li>
                   </ol>
                 </TroubleshootItem>
 
                 <TroubleshootItem q='Signing link shows 404 or "document not found"'>
-                  <p>Two things to check:</p>
-                  <ol className="ml-4 list-decimal space-y-1.5 mt-2">
-                    <li>
-                      The document may have been deleted (either manually by the sender or by the 30-day auto-cleanup). Documents cannot be recovered after deletion.
-                    </li>
-                    <li>
-                      The URL may have been truncated when copying. The signing token at the end of the URL must be complete. Copy the full URL again from the dashboard.
-                    </li>
-                  </ol>
+                  <p>
+                    Either the document was deleted, by you or by the 30-day auto-cleanup, and can&apos;t be
+                    recovered, or the link got cut off somewhere in copying and the signing token at the end isn&apos;t
+                    complete. Copy the full URL again from the dashboard to rule out the second one.
+                  </p>
                 </TroubleshootItem>
 
                 <TroubleshootItem q="Guest mode fails on upload">
                   <p>
-                    Guest mode uses a separate bucket in the control plane Supabase. If this bucket doesn&apos;t exist, guest uploads fail with a storage error.
+                    Guest mode writes into a separate bucket from regular accounts. If that bucket doesn&apos;t
+                    exist yet, create a private bucket named <InlineCode>guest-documents</InlineCode> in the control
+                    Supabase project, confirm <InlineCode>GUEST_STORAGE_BUCKET=guest-documents</InlineCode> is set,
+                    and redeploy.
                   </p>
-                  <ol className="ml-4 list-decimal space-y-1.5 mt-2">
-                    <li>
-                      Open your control plane Supabase &rarr; Storage
-                    </li>
-                    <li>
-                      Create a private bucket named <InlineCode>guest-documents</InlineCode>
-                    </li>
-                    <li>
-                      In Render, confirm <InlineCode>GUEST_STORAGE_BUCKET=guest-documents</InlineCode> is set and redeploy
-                    </li>
-                  </ol>
                 </TroubleshootItem>
 
                 <TroubleshootItem q="Storage usage shows 0 MB even after uploading">
                   <p>
-                    The storage usage meter reads from the <InlineCode>file_size_bytes</InlineCode> column on the <InlineCode>documents</InlineCode> table. If this column is missing, usage shows as zero.
-                  </p>
-                  <p className="mt-2">
-                    Run this migration in your Supabase SQL editor (both control plane and data plane if using hosted mode):
+                    The usage meter reads the <InlineCode>file_size_bytes</InlineCode> column on the{" "}
+                    <InlineCode>documents</InlineCode> table. An older database that predates this column reports
+                    everything as zero. Run this once in the Supabase SQL editor:
                   </p>
                   <CodeBlock>{`alter table documents
   add column if not exists file_size_bytes bigint not null default 0;`}</CodeBlock>
-                  <p className="mt-2">
-                    The migration is a no-op on fresh installs that already include this column.
-                  </p>
+                  <p className="mt-2">It&apos;s a no-op if the column is already there.</p>
                 </TroubleshootItem>
 
-                <TroubleshootItem q="Upload returns a 500 error with no message">
-                  <p>Open the browser dev tools &rarr; Network tab and click the failed request to see the full response body. Common causes:</p>
-                  <ul className="ml-4 list-disc space-y-1.5 mt-2">
-                    <li>
-                      <InlineCode>HOSTED_SUPABASE_URL</InlineCode> or <InlineCode>HOSTED_SUPABASE_SERVICE_KEY</InlineCode> is not set in Render
-                    </li>
-                    <li>
-                      <InlineCode>ENCRYPTION_KEY</InlineCode> is missing, causing the BYO key decryption to fail
-                    </li>
-                    <li>
-                      The <InlineCode>file_size_bytes</InlineCode> column is missing from the documents table (run the migration above)
-                    </li>
-                    <li>
-                      The Supabase project is paused (free tier projects pause after a week of inactivity on supabase.com)
-                    </li>
-                  </ul>
-                </TroubleshootItem>
-
-                <TroubleshootItem q="Supabase free tier project is paused">
+                <TroubleshootItem q="Supabase project is paused">
                   <p>
-                    Supabase pauses free tier projects after one week without a database request. When paused, all API calls return errors.
-                  </p>
-                  <p className="mt-2">
-                    To unpause: go to your Supabase project dashboard and click "Restore project." It takes a minute or two to come back online.
-                  </p>
-                  <p className="mt-2">
-                    To avoid this, make at least one database request per week (even a simple health check), or upgrade to a paid Supabase plan.
+                    Supabase&apos;s free tier pauses a project after a week with no database activity, and every API
+                    call fails until you restore it. Open the project dashboard and click Restore project; it&apos;s
+                    back within a minute or two. Hitting it with at least one request a week (a health check is
+                    enough) keeps it awake, or move to a paid plan if that's a hassle.
                   </p>
                 </TroubleshootItem>
 
                 <TroubleshootItem q="Password reset email not arriving">
-                  <p>
-                    Password reset emails go through Supabase Auth, which uses your <InlineCode>RESEND_API_KEY</InlineCode>.
-                  </p>
+                  <p>Password resets go through Supabase Auth, which sends mail through your Resend key.</p>
                   <ol className="ml-4 list-decimal space-y-1.5 mt-2">
-                    <li>
-                      Confirm <InlineCode>RESEND_API_KEY</InlineCode> is set in Render (not the per-agency key in Settings, but the platform-level key in your env vars)
-                    </li>
-                    <li>
-                      In Supabase &rarr; Authentication &rarr; SMTP settings, confirm Resend is configured as the email provider
-                    </li>
-                    <li>Check your spam folder</li>
-                    <li>
-                      Check Resend &rarr; Emails for any failed sends with error details
-                    </li>
+                    <li>Confirm <InlineCode>RESEND_API_KEY</InlineCode> is set at the platform level, not just per account</li>
+                    <li>In Supabase &rarr; Authentication &rarr; SMTP settings, confirm Resend is wired up as the provider</li>
+                    <li>Check spam, then check Resend &rarr; Emails for a failed send with a reason attached</li>
                   </ol>
                 </TroubleshootItem>
 
-                <TroubleshootItem q='Build fails with "Cannot find module" or TypeScript error'>
-                  <p>
-                    Run the TypeScript check locally first:
-                  </p>
+                <TroubleshootItem q='Build fails with "Cannot find module" or a TypeScript error'>
+                  <p>Run the type check locally to see the real error instead of a build-log summary:</p>
                   <CodeBlock>{`npx tsc --noEmit`}</CodeBlock>
                   <p className="mt-2">
-                    If the error mentions a missing environment variable type, make sure your <InlineCode>.env.local</InlineCode> has all variables from <InlineCode>.env.example</InlineCode> filled in. The build reads from env vars at compile time for certain features.
+                    If it points at a missing environment variable, check that every variable in{" "}
+                    <InlineCode>.env.example</InlineCode> is also set in <InlineCode>.env.local</InlineCode>.
                   </p>
                 </TroubleshootItem>
 
