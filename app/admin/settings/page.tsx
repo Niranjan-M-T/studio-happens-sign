@@ -4,11 +4,11 @@ import { getSessionAgency, hostedAvailable, contextFor } from "@/lib/agency";
 import { isConnected } from "@/lib/control";
 import SettingsForm from "@/components/SettingsForm";
 import LogoutButton from "@/components/LogoutButton";
+import { SUPER_ADMIN_EMAIL } from "@/lib/constants";
 
 export const dynamic = "force-dynamic";
 
 const STORAGE_LIMIT_BYTES = 250 * 1024 * 1024;
-const SUPER_ADMIN_EMAIL = "studiohappens26@gmail.com";
 
 export default async function SettingsPage() {
   const agency = await getSessionAgency();

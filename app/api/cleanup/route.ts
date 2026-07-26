@@ -3,6 +3,7 @@ import { controlDb } from "@/lib/control";
 import { clientFor, GUEST_AGENCY_ID } from "@/lib/agency";
 import { removeObjects } from "@/lib/supabase";
 import { decryptSecret } from "@/lib/crypto";
+import { SUPER_ADMIN_EMAIL, safeEqual } from "@/lib/constants";
 
 export const runtime = "nodejs";
 
@@ -20,8 +21,8 @@ const THIRTY_DAYS_AGO = () =>
 export async function GET(req: NextRequest) {
   const secret = process.env.CLEANUP_SECRET;
   if (secret) {
-    const provided = req.nextUrl.searchParams.get("secret");
-    if (provided !== secret) {
+    const provided = req.nextUrl.searchParams.get("secret") ?? "";
+    if (!safeEqual(provided, secret)) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
   }
@@ -69,7 +70,7 @@ export async function GET(req: NextRequest) {
       const { data: superAgency } = await controlDb
         .from("agencies")
         .select("id")
-        .eq("email", "studiohappens26@gmail.com")
+        .eq("email", SUPER_ADMIN_EMAIL)
         .maybeSingle();
 
       let query = hostedDb
@@ -111,7 +112,7 @@ export async function GET(req: NextRequest) {
       .eq("hosting_mode", "byo")
       .not("supabase_url", "is", null)
       .not("supabase_key_enc", "is", null)
-      .neq("email", "studiohappens26@gmail.com");
+      .neq("email", SUPER_ADMIN_EMAIL);
 
     for (const byo of byoAgencies ?? []) {
       try {

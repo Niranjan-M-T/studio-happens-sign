@@ -2,10 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "crypto";
 import { adminAgencyContext, pathPrefix } from "@/lib/agency";
 import { MAX_FILE_BYTES, STORAGE_LIMIT_BYTES } from "@/lib/limits";
+import { SUPER_ADMIN_EMAIL } from "@/lib/constants";
 
 export const runtime = "nodejs";
-
-const SUPER_ADMIN_EMAIL = "studiohappens26@gmail.com";
 
 /**
  * Create a document row and hand back a short-lived signed upload URL so

@@ -3,10 +3,9 @@ import { adminAgencyContext } from "@/lib/agency";
 import { generateSignToken } from "@/lib/tokens";
 import { objectSize } from "@/lib/supabase";
 import { STORAGE_LIMIT_BYTES } from "@/lib/limits";
+import { SUPER_ADMIN_EMAIL } from "@/lib/constants";
 
 export const runtime = "nodejs";
-
-const SUPER_ADMIN_EMAIL = "studiohappens26@gmail.com";
 
 /** Mint (or reuse) the signing token and return the shareable link. */
 export async function POST(

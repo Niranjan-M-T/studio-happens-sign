@@ -3,10 +3,9 @@ import Link from "next/link";
 import { getSessionAgency, clientFor } from "@/lib/agency";
 import { controlDb } from "@/lib/control";
 import LogoutButton from "@/components/LogoutButton";
+import { SUPER_ADMIN_EMAIL } from "@/lib/constants";
 
 export const dynamic = "force-dynamic";
-
-const SUPER_ADMIN_EMAIL = "studiohappens26@gmail.com";
 
 async function getStats() {
   const now = new Date();

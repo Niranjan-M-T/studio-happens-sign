@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSessionAgency, contextFor } from "@/lib/agency";
 import { isConnected } from "@/lib/control";
+import { SUPER_ADMIN_EMAIL } from "@/lib/constants";
 import type { DocumentRow } from "@/lib/types";
 import StatusBadge from "@/components/StatusBadge";
 import UploadButton from "@/components/UploadButton";
@@ -10,8 +11,6 @@ import DeleteButton from "@/components/DeleteButton";
 import RepoFooter from "@/components/RepoFooter";
 
 export const dynamic = "force-dynamic";
-
-const SUPER_ADMIN_EMAIL = "studiohappens26@gmail.com";
 
 export default async function AdminDashboard() {
   const agency = await getSessionAgency();
