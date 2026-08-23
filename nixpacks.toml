@@ -1,0 +1,5 @@
+# better-sqlite3 compiles a native module at install time via node-gyp,
+# which needs Python + a C/C++ toolchain — not present in Nixpacks' default
+# Node build environment.
+[phases.setup]
+nixPkgs = ["python3", "gcc", "gnumake"]
