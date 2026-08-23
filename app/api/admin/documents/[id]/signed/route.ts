@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { adminAgencyContext } from "@/lib/agency";
-import { downloadObject } from "@/lib/supabase";
+import { getDocumentForAgency } from "@/lib/db";
+import { readObject } from "@/lib/storage";
 
 export const runtime = "nodejs";
 
@@ -11,18 +12,16 @@ export async function GET(
 ) {
   const ctx = await adminAgencyContext();
   if (!ctx) {
-    return NextResponse.json({ error: "Connect your database first." }, { status: 400 });
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const { id } = await params;
-  let sel = ctx.supabase.from("documents").select("title, signed_storage_path").eq("id", id);
-  if (ctx.scopeAgencyId) sel = sel.eq("agency_id", ctx.scopeAgencyId);
-  const { data, error } = await sel.single();
-  if (error || !data?.signed_storage_path) {
+  const doc = getDocumentForAgency(id, ctx.scopeAgencyId);
+  if (!doc?.signed_storage_path) {
     return NextResponse.json({ error: "No signed copy yet." }, { status: 404 });
   }
 
-  const bytes = await downloadObject(ctx.supabase, ctx.bucket, data.signed_storage_path);
-  const safeName = (data.title || "document").replace(/[^a-z0-9-_ ]/gi, "_");
+  const bytes = await readObject(doc.signed_storage_path);
+  const safeName = (doc.title || "document").replace(/[^a-z0-9-_ ]/gi, "_");
   return new NextResponse(bytes, {
     headers: {
       "Content-Type": "application/pdf",

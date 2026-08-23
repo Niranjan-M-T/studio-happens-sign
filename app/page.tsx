@@ -31,7 +31,6 @@ const appSchema = {
     "Mobile-friendly signing page",
     "Reusable agency counter-signature",
     "Email notifications via Resend",
-    "Bring your own Supabase database",
     "30-day auto-deletion",
     "Open source, MIT licensed",
     "250 MB storage per account",
@@ -195,8 +194,8 @@ export default function LandingPage() {
               body: "Documents are stored for 30 days from the date sent. Download your copy any time before then.",
             },
             {
-              title: "Bring your own database",
-              body: "Connect your own Supabase project and your documents never touch our servers.",
+              title: "Instant dashboard",
+              body: "Create a free account and start sending documents right away. No setup or connection step.",
             },
             {
               title: "Open source",
@@ -229,8 +228,8 @@ export default function LandingPage() {
           </h2>
           <p className="mx-auto mt-4 max-w-lg text-sm text-white/70 sm:text-base">
             Create a free account and get a dashboard where you track all your
-            documents, save a reusable agency signature, connect your own
-            Supabase, and get email notifications every time a client signs.
+            documents, save a reusable agency signature, and get email
+            notifications every time a client signs.
           </p>
           <div className="mt-8 flex flex-col items-center gap-3 sm:flex-row sm:justify-center sm:gap-4">
             <Link

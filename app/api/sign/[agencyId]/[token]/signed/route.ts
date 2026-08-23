@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getAgencyContext } from "@/lib/agency";
-import { downloadObject } from "@/lib/supabase";
+import { getDocumentByToken } from "@/lib/db";
+import { readObject } from "@/lib/storage";
 
 export const runtime = "nodejs";
 
@@ -14,15 +15,13 @@ export async function GET(
   if (!ctx) {
     return NextResponse.json({ error: "Not signed yet." }, { status: 404 });
   }
-  let sel = ctx.supabase.from("documents").select("title, signed_storage_path").eq("sign_token", token);
-  if (ctx.scopeAgencyId) sel = sel.eq("agency_id", ctx.scopeAgencyId);
-  const { data, error } = await sel.single();
-  if (error || !data?.signed_storage_path) {
+  const doc = getDocumentByToken(token);
+  if (!doc || doc.agency_id !== ctx.scopeAgencyId || !doc.signed_storage_path) {
     return NextResponse.json({ error: "Not signed yet." }, { status: 404 });
   }
 
-  const bytes = await downloadObject(ctx.supabase, ctx.bucket, data.signed_storage_path);
-  const safeName = (data.title || "document").replace(/[^a-z0-9-_ ]/gi, "_");
+  const bytes = await readObject(doc.signed_storage_path);
+  const safeName = (doc.title || "document").replace(/[^a-z0-9-_ ]/gi, "_");
   return new NextResponse(bytes, {
     headers: {
       "Content-Type": "application/pdf",

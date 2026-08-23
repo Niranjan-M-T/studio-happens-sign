@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAgencyContext, pathPrefix } from "@/lib/agency";
-import { downloadObject, uploadObject } from "@/lib/supabase";
+import { getDocumentByToken, listFields, updateDocument } from "@/lib/db";
+import { readObject, saveObject } from "@/lib/storage";
 import { stampPdf } from "@/lib/pdf-stamp";
 import { sendSignedPdfEmail } from "@/lib/email";
 import { decryptSecret } from "@/lib/crypto";
 import { rateLimit, clientIp as ipFromReq, tooManyRequests } from "@/lib/rate-limit";
-import type { FieldRow } from "@/lib/types";
 
 export const runtime = "nodejs";
 
@@ -62,34 +62,25 @@ export async function POST(
     return NextResponse.json({ error: "Please draw your signature." }, { status: 400 });
   }
 
-  // Look up the document by token (scoped to this agency in shared instances).
-  let sel = ctx.supabase
-    .from("documents")
-    .select("id, title, storage_path, status, notify_emails")
-    .eq("sign_token", token);
-  if (ctx.scopeAgencyId) sel = sel.eq("agency_id", ctx.scopeAgencyId);
-  const { data: doc, error } = await sel.single();
-  if (error || !doc) {
+  const doc = getDocumentByToken(token);
+  if (!doc || doc.agency_id !== ctx.scopeAgencyId) {
     return NextResponse.json({ error: "Invalid link" }, { status: 404 });
   }
   if (doc.status === "signed") {
     return NextResponse.json({ error: "This document is already signed." }, { status: 409 });
   }
 
-  const { data: fields } = await ctx.supabase
-    .from("signature_fields")
-    .select("page, type, x, y, width, height")
-    .eq("document_id", doc.id);
+  const fields = listFields(doc.id);
 
   const signedAtISO = new Date().toISOString();
   const ip = clientIp(req);
 
   // Stamp — both the client signature and (where placed) the agency's
   // reusable counter-signature.
-  const original = await downloadObject(ctx.supabase, ctx.bucket, doc.storage_path);
+  const original = await readObject(doc.storage_path);
   const signedBytes = await stampPdf({
     pdfBytes: original,
-    fields: (fields ?? []) as Pick<FieldRow, "page" | "type" | "x" | "y" | "width" | "height">[],
+    fields,
     signaturePng,
     agencySignaturePng: pngFromDataUrl(ctx.agency.signature_png),
     signerName: name,
@@ -98,30 +89,23 @@ export async function POST(
     docId: doc.id,
   });
 
-  const signedPath = `${pathPrefix(ctx)}signed/${doc.id}.pdf`;
-  await uploadObject(ctx.supabase, ctx.bucket, signedPath, signedBytes);
+  const signedPath = `${pathPrefix(ctx.scopeAgencyId)}signed/${doc.id}.pdf`;
+  await saveObject(signedPath, signedBytes);
 
-  const { error: updErr } = await ctx.supabase
-    .from("documents")
-    .update({
-      status: "signed",
-      signed_storage_path: signedPath,
-      signer_name: name,
-      signed_at: signedAtISO,
-      signer_ip: ip,
-      signer_user_agent: req.headers.get("user-agent"),
-    })
-    .eq("id", doc.id);
-  if (updErr) {
-    console.error("[sign] status update failed:", updErr);
-    return NextResponse.json({ error: "Could not save your signature. Please try again." }, { status: 500 });
-  }
+  updateDocument(doc.id, {
+    status: "signed",
+    signed_storage_path: signedPath,
+    signer_name: name,
+    signed_at: signedAtISO,
+    signer_ip: ip,
+    signer_user_agent: req.headers.get("user-agent"),
+  });
 
   // Per-agency email: the document's notify list + the agency's always-CC,
   // sent through the agency's own Resend key. No-ops if the agency has no key.
   const recipients = Array.from(
     new Set(
-      [...splitEmails(ctx.agency.always_cc), ...splitEmails(doc.notify_emails as string | null)].map(
+      [...splitEmails(ctx.agency.always_cc), ...splitEmails(doc.notify_emails)].map(
         (e) => e.toLowerCase(),
       ),
     ),
@@ -135,7 +119,7 @@ export async function POST(
         apiKey: resendKey,
         from: ctx.agency.resend_from || `${ctx.agency.name} <onboarding@resend.dev>`,
         to: recipients,
-        documentTitle: doc.title as string,
+        documentTitle: doc.title,
         signerName: name,
         pdfBytes: signedBytes,
       });

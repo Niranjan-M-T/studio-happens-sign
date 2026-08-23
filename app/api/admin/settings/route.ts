@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { controlDb } from "@/lib/control";
-import { encryptSecret } from "@/lib/crypto";
 import { getSessionAgency } from "@/lib/agency";
+import { updateAgency } from "@/lib/db";
+import { encryptSecret } from "@/lib/crypto";
 
 export const runtime = "nodejs";
 
@@ -57,13 +57,6 @@ export async function PUT(req: NextRequest) {
     return NextResponse.json({ ok: true });
   }
 
-  const { error } = await controlDb
-    .from("agencies")
-    .update(patch)
-    .eq("id", agency.id);
-  if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
-  }
-
+  updateAgency(agency.id, patch);
   return NextResponse.json({ ok: true });
 }

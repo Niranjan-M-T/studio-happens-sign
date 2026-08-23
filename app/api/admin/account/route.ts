@@ -1,28 +1,26 @@
 import { NextResponse } from "next/server";
-import { getSessionUser } from "@/lib/supabase-server";
-import { controlDb } from "@/lib/control";
+import { cookies } from "next/headers";
+import { getSessionAgency } from "@/lib/agency";
+import { deleteAgency, listDocumentsForAgency, deleteDocument } from "@/lib/db";
+import { removeObjects } from "@/lib/storage";
+import { SESSION_COOKIE } from "@/lib/session";
 
 export const runtime = "nodejs";
 
-/**
- * Delete the logged-in user's account: remove our copy of their profile +
- * encrypted connection keys, then delete the Supabase Auth user. Their own
- * Supabase project (documents/PDFs) stays under their control.
- */
+/** Delete the logged-in agency's account: its documents, files, and the row itself. */
 export async function DELETE() {
-  const user = await getSessionUser();
-  if (!user) {
+  const agency = await getSessionAgency();
+  if (!agency) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  // Drop our stored row (encrypted keys + signature + connection settings).
-  await controlDb.from("agencies").delete().eq("user_id", user.id);
+  const docs = listDocumentsForAgency(agency.id);
+  await removeObjects(docs.flatMap((d) => [d.storage_path, d.signed_storage_path])).catch(() => {});
+  for (const d of docs) deleteDocument(d.id);
+  deleteAgency(agency.id);
 
-  // Delete the auth user (controlDb holds the service-role key → admin API).
-  const { error } = await controlDb.auth.admin.deleteUser(user.id);
-  if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
-  }
+  const jar = await cookies();
+  jar.delete(SESSION_COOKIE);
 
   return NextResponse.json({ ok: true });
 }

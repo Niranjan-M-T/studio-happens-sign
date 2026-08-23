@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getAgencyContext } from "@/lib/agency";
-import { downloadObject } from "@/lib/supabase";
+import { getDocumentByToken } from "@/lib/db";
+import { readObject } from "@/lib/storage";
 
 export const runtime = "nodejs";
 
@@ -14,14 +15,12 @@ export async function GET(
   if (!ctx) {
     return NextResponse.json({ error: "Invalid link" }, { status: 404 });
   }
-  let sel = ctx.supabase.from("documents").select("storage_path").eq("sign_token", token);
-  if (ctx.scopeAgencyId) sel = sel.eq("agency_id", ctx.scopeAgencyId);
-  const { data, error } = await sel.single();
-  if (error || !data) {
+  const doc = getDocumentByToken(token);
+  if (!doc || doc.agency_id !== ctx.scopeAgencyId) {
     return NextResponse.json({ error: "Invalid link" }, { status: 404 });
   }
 
-  const bytes = await downloadObject(ctx.supabase, ctx.bucket, data.storage_path);
+  const bytes = await readObject(doc.storage_path);
   return new NextResponse(bytes, {
     headers: {
       "Content-Type": "application/pdf",

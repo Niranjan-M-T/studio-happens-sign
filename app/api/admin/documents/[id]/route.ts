@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { adminAgencyContext } from "@/lib/agency";
-import { removeObjects } from "@/lib/supabase";
+import { getDocumentForAgency, deleteDocument } from "@/lib/db";
+import { removeObjects } from "@/lib/storage";
 
 export const runtime = "nodejs";
 
@@ -11,40 +12,24 @@ export async function DELETE(
 ) {
   const ctx = await adminAgencyContext();
   if (!ctx) {
-    return NextResponse.json({ error: "Connect your database first." }, { status: 400 });
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const { id } = await params;
 
-  let sel = ctx.supabase
-    .from("documents")
-    .select("storage_path, signed_storage_path")
-    .eq("id", id);
-  if (ctx.scopeAgencyId) sel = sel.eq("agency_id", ctx.scopeAgencyId);
-  const { data: doc, error } = await sel.single();
-  if (error || !doc) {
+  const doc = getDocumentForAgency(id, ctx.scopeAgencyId);
+  if (!doc) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
   // Best-effort storage cleanup; don't block the row delete if it fails.
   try {
-    await removeObjects(
-      ctx.supabase,
-      ctx.bucket,
-      [doc.storage_path, doc.signed_storage_path].filter(
-        (p): p is string => typeof p === "string" && p.length > 0,
-      ),
-    );
+    await removeObjects([doc.storage_path, doc.signed_storage_path]);
   } catch (err) {
     console.error("[delete] storage cleanup failed:", err);
   }
 
   // signature_fields rows are removed by the ON DELETE CASCADE foreign key.
-  let del = ctx.supabase.from("documents").delete().eq("id", id);
-  if (ctx.scopeAgencyId) del = del.eq("agency_id", ctx.scopeAgencyId);
-  const { error: delErr } = await del;
-  if (delErr) {
-    return NextResponse.json({ error: delErr.message }, { status: 500 });
-  }
+  deleteDocument(id);
 
   return NextResponse.json({ ok: true });
 }

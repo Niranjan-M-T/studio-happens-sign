@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { adminAgencyContext } from "@/lib/agency";
-import { downloadObject } from "@/lib/supabase";
+import { getDocumentForAgency } from "@/lib/db";
+import { readObject } from "@/lib/storage";
 
 export const runtime = "nodejs";
 
@@ -11,17 +12,15 @@ export async function GET(
 ) {
   const ctx = await adminAgencyContext();
   if (!ctx) {
-    return NextResponse.json({ error: "Connect your database first." }, { status: 400 });
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const { id } = await params;
-  let sel = ctx.supabase.from("documents").select("storage_path").eq("id", id);
-  if (ctx.scopeAgencyId) sel = sel.eq("agency_id", ctx.scopeAgencyId);
-  const { data, error } = await sel.single();
-  if (error || !data) {
+  const doc = getDocumentForAgency(id, ctx.scopeAgencyId);
+  if (!doc) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
-  const bytes = await downloadObject(ctx.supabase, ctx.bucket, data.storage_path);
+  const bytes = await readObject(doc.storage_path);
   return new NextResponse(bytes, {
     headers: {
       "Content-Type": "application/pdf",

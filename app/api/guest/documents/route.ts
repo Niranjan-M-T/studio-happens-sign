@@ -1,67 +1,58 @@
 import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "crypto";
-import { getGuestContext, GUEST_AGENCY_ID, pathPrefix } from "@/lib/agency";
+import { GUEST_AGENCY_ID, pathPrefix } from "@/lib/agency";
 import { getOrCreateGuestSession } from "@/lib/guest-session";
+import { insertDocument } from "@/lib/db";
+import { saveObject } from "@/lib/storage";
+import { MAX_FILE_BYTES, ALLOWED_MIME_TYPES } from "@/lib/limits";
 import { rateLimit, clientIp, tooManyRequests } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 
-/** Create a guest document and return a signed upload URL. */
+/** Upload a guest PDF and create its document row in one request. */
 export async function POST(req: NextRequest) {
   // Guest mode is unauthenticated, so cap document creation per IP (20/hr) to
-  // stop someone scripting it to flood the shared guest storage bucket.
+  // stop someone scripting it to flood shared storage.
   const rl = rateLimit(`guest-doc:${clientIp(req)}`, 20, 60 * 60 * 1000);
   if (!rl.ok) return tooManyRequests(rl);
 
   const sessionId = await getOrCreateGuestSession();
-  const ctx = getGuestContext();
 
-  const body = (await req.json().catch(() => ({}))) as {
-    title?: string;
-    numPages?: number;
-  };
-  const title = (body.title?.trim() || "Untitled document").slice(0, 200);
-  const numPages =
-    typeof body.numPages === "number" && Number.isFinite(body.numPages)
-      ? Math.max(1, Math.floor(body.numPages))
-      : 1;
+  const form = await req.formData().catch(() => null);
+  const file = form?.get("file");
+  if (!(file instanceof File)) {
+    return NextResponse.json({ error: "No file provided." }, { status: 400 });
+  }
+  if (!ALLOWED_MIME_TYPES.includes(file.type)) {
+    return NextResponse.json({ error: "Only PDF files are accepted." }, { status: 400 });
+  }
+  if (file.size > MAX_FILE_BYTES) {
+    const maxMB = Math.round(MAX_FILE_BYTES / 1024 / 1024);
+    return NextResponse.json(
+      { error: `That file is too large. The limit is ${maxMB} MB per document.` },
+      { status: 413 },
+    );
+  }
+
+  const title = (String(form?.get("title") ?? "").trim() || "Untitled document").slice(0, 200);
+  const numPagesRaw = Number(form?.get("numPages"));
+  const numPages = Number.isFinite(numPagesRaw) ? Math.max(1, Math.floor(numPagesRaw)) : 1;
 
   const id = randomUUID();
-  const path = `${pathPrefix(ctx)}originals/${id}.pdf`;
+  const path = `${pathPrefix(GUEST_AGENCY_ID)}originals/${id}.pdf`;
+  const bytes = Buffer.from(await file.arrayBuffer());
+  await saveObject(path, bytes);
 
-  const { error: insErr } = await ctx.supabase.from("documents").insert({
+  insertDocument({
     id,
     agency_id: GUEST_AGENCY_ID,
     guest_session_id: sessionId,
     title,
     storage_path: path,
     num_pages: numPages,
+    file_size_bytes: bytes.byteLength,
     status: "draft",
   });
 
-  if (insErr) {
-    if (/column .guest_session_id. of relation/i.test(insErr.message)) {
-      return NextResponse.json(
-        {
-          error:
-            "Guest mode is not set up yet. Run db/schema.sql on the control project and create the 'guest-documents' bucket.",
-        },
-        { status: 503 },
-      );
-    }
-    console.error("[guest/documents] insert failed:", insErr);
-    return NextResponse.json({ error: "Could not create the document." }, { status: 500 });
-  }
-
-  const { data, error: urlErr } = await ctx.supabase.storage
-    .from(ctx.bucket)
-    .createSignedUploadUrl(path);
-
-  if (urlErr || !data) {
-    await ctx.supabase.from("documents").delete().eq("id", id);
-    console.error("[guest/documents] signed URL failed:", urlErr);
-    return NextResponse.json({ error: "Could not create upload URL." }, { status: 500 });
-  }
-
-  return NextResponse.json({ id, signedUrl: data.signedUrl });
+  return NextResponse.json({ id });
 }

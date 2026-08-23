@@ -1,20 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
-import { controlDb } from "@/lib/control";
+import { cookies } from "next/headers";
+import { randomUUID } from "crypto";
+import bcrypt from "bcryptjs";
+import { getAgencyByEmail, insertAgency } from "@/lib/db";
 import { verifyOtp } from "@/lib/otp";
+import { signSession, SESSION_COOKIE, SESSION_MAX_AGE } from "@/lib/session";
 import { rateLimit, clientIp, tooManyRequests } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 
-/**
- * Create a new agency account after OTP verification.
- * The caller should then sign in with supabase.auth.signInWithPassword().
- */
+/** Create a new agency account after OTP verification, and sign it in. */
 export async function POST(req: NextRequest) {
   // 10 account creations per IP per hour.
   const rl = rateLimit(`signup:${clientIp(req)}`, 10, 60 * 60 * 1000);
   if (!rl.ok) return tooManyRequests(rl);
 
-  const body = await req.json().catch(() => ({})) as {
+  const body = (await req.json().catch(() => ({}))) as {
     name?: string;
     email?: string;
     password?: string;
@@ -47,28 +48,25 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // Create Supabase Auth user with email pre-confirmed (OTP already verified it).
-  const { data, error } = await controlDb.auth.admin.createUser({
-    email,
-    password,
-    email_confirm: true,
-    user_metadata: { name },
-  });
-
-  if (error) {
-    const duplicate = /already registered|already exists/i.test(error.message);
+  if (getAgencyByEmail(email)) {
     return NextResponse.json(
-      { error: duplicate ? "An account with this email already exists." : error.message },
-      { status: duplicate ? 409 : 400 },
+      { error: "An account with this email already exists." },
+      { status: 409 },
     );
   }
 
-  // Agency row is provisioned on first authenticated request via ensureAgencyForUser.
-  // Pre-seed it here so the name is captured from sign-up metadata.
-  await controlDb.from("agencies").upsert(
-    { user_id: data.user.id, name, email },
-    { onConflict: "user_id", ignoreDuplicates: false },
-  );
+  const id = randomUUID();
+  const password_hash = await bcrypt.hash(password, 12);
+  insertAgency({ id, email, password_hash, name });
+
+  const jar = await cookies();
+  jar.set(SESSION_COOKIE, await signSession(id), {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: SESSION_MAX_AGE,
+  });
 
   return NextResponse.json({ ok: true });
 }

@@ -5,7 +5,7 @@ import DotFieldBg from "@/components/DotFieldBg";
 export const metadata: Metadata = {
   title: "Documentation & Setup Guide",
   description:
-    "Complete guide for Studio Happens Sign: using the app, connecting your account, self-hosting setup, environment variables, and troubleshooting common errors.",
+    "Complete guide for Studio Happens Sign: using the app, account setup, self-hosting setup, environment variables, and troubleshooting common errors.",
   alternates: { canonical: "https://sign.studiohappens.tech/docs" },
   openGraph: {
     title: "Documentation & Setup Guide | Studio Happens Sign",
@@ -22,7 +22,7 @@ const techArticleSchema = {
   "@id": "https://sign.studiohappens.tech/docs#article",
   headline: "Studio Happens Sign: Documentation & Setup Guide",
   description:
-    "Complete guide for using Studio Happens Sign, connecting Supabase, self-hosting on Render, and fixing common errors.",
+    "Complete guide for using Studio Happens Sign, account settings, self-hosting on Render, and fixing common errors.",
   url: "https://sign.studiohappens.tech/docs",
   author: {
     "@type": "Organization",
@@ -45,7 +45,7 @@ const howToSchema = {
   "@id": "https://sign.studiohappens.tech/docs#self-hosting",
   name: "How to self-host Open Sign",
   description:
-    "Step-by-step guide for deploying your own copy of Open Sign, the self-hosted single-tenant e-signature app, on Render or any Node host with one Supabase project.",
+    "Step-by-step guide for deploying your own copy of Open Sign, the self-hosted single-tenant e-signature app, on Render or any Node host. No third-party database — it ships with its own SQLite file.",
   step: [
     {
       "@type": "HowToStep",
@@ -56,36 +56,30 @@ const howToSchema = {
     {
       "@type": "HowToStep",
       position: 2,
-      name: "Set up Supabase",
-      text: "Create one Supabase project, run db/schema.sql in the SQL editor, and create a private storage bucket named documents.",
-    },
-    {
-      "@type": "HowToStep",
-      position: 3,
       name: "Generate your admin password hash",
       text: "Run npm run hash-password -- \"your-password\" and save the output as ADMIN_PASSWORD_HASH.",
     },
     {
       "@type": "HowToStep",
-      position: 4,
+      position: 3,
       name: "Set environment variables",
-      text: "Copy .env.example to .env.local and fill in SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, ADMIN_PASSWORD_HASH, and AUTH_SECRET.",
+      text: "Copy .env.example to .env.local and fill in ADMIN_PASSWORD_HASH and AUTH_SECRET. Everything else has a working default.",
+    },
+    {
+      "@type": "HowToStep",
+      position: 4,
+      name: "Deploy",
+      text: "Push to Render (the repo includes a render.yaml blueprint with a persistent disk) or any host that runs npm run build and npm start and can mount a persistent volume, and add the environment variables in the dashboard.",
     },
     {
       "@type": "HowToStep",
       position: 5,
-      name: "Deploy",
-      text: "Push to Render (the repo includes a render.yaml blueprint) or any host that runs npm run build and npm start, and add the environment variables in the dashboard.",
-    },
-    {
-      "@type": "HowToStep",
-      position: 6,
       name: "Optionally add email notifications",
       text: "Get a free Resend API key and set RESEND_API_KEY to email the signed PDF automatically when a client signs.",
     },
     {
       "@type": "HowToStep",
-      position: 7,
+      position: 6,
       name: "Optionally set up retention cleanup",
       text: "Set DOCUMENT_RETENTION_DAYS and CLEANUP_SECRET, then use a free cron service to call /api/cleanup?secret=VALUE daily.",
     },
@@ -99,18 +93,10 @@ const troubleshootingSchema = {
   mainEntity: [
     {
       "@type": "Question",
-      name: "Why does the upload show 'Bucket not found'?",
+      name: "Why does document upload fail?",
       acceptedAnswer: {
         "@type": "Answer",
-        text: "On Studio Happens hosting this usually means the platform's shared Supabase had a temporary outage; try again in a minute. Self-hosting Open Sign, it means SUPABASE_URL is wrong or the documents bucket has not been created yet.",
-      },
-    },
-    {
-      "@type": "Question",
-      name: "Why does the admin dashboard show 'Connect your database first'?",
-      acceptedAnswer: {
-        "@type": "Answer",
-        text: "Your account is in bring-your-own mode and no Supabase connection has been saved yet. Go to Settings, paste your Supabase project URL and service-role key, and save. You can also switch to Studio Happens hosting from the same page.",
+        text: "Check the file is a PDF under 25 MB. On Studio Happens hosting a failure usually means a temporary server issue; try again in a minute. Self-hosting Open Sign, check that the app's data directory (DATABASE_PATH / STORAGE_DIR) is a writable, persistent volume.",
       },
     },
     {
@@ -127,14 +113,6 @@ const troubleshootingSchema = {
       acceptedAnswer: {
         "@type": "Answer",
         text: "Documents are deleted 30 days after upload, so an old link stops working on its own. If the document should still exist, check that the full URL was copied. The signing token at the end must be complete.",
-      },
-    },
-    {
-      "@type": "Question",
-      name: "Why does a document upload fail with what looks like a CORS error?",
-      acceptedAnswer: {
-        "@type": "Answer",
-        text: "The browser uploads the PDF straight to Supabase storage. If a reverse proxy in front of it (nginx, a load balancer) rejects the request for an unrelated reason, such as a file size limit, its error page often has no CORS header, and the browser reports it as a CORS block instead of showing the real cause. Test the same upload URL directly with curl to see the actual status code.",
       },
     },
   ],
@@ -231,15 +209,13 @@ const navItems = [
   { href: "#settings", label: "Settings" },
   { href: "#email-notifications", label: "Email notifications" },
   { href: "#agency-signature", label: "Agency signature" },
-  { href: "#byo-supabase", label: "Bring your own Supabase" },
   { href: "#self-hosting", label: "Self-hosting" },
   { href: "#sh-step-1", label: "Step 1: Fork the repo" },
-  { href: "#sh-step-2", label: "Step 2: Supabase setup" },
-  { href: "#sh-step-3", label: "Step 3: Admin password" },
-  { href: "#sh-step-4", label: "Step 4: Env vars" },
-  { href: "#sh-step-5", label: "Step 5: Deploy" },
-  { href: "#sh-step-6", label: "Step 6: Email (optional)" },
-  { href: "#sh-step-7", label: "Step 7: Cleanup (optional)" },
+  { href: "#sh-step-2", label: "Step 2: Admin password" },
+  { href: "#sh-step-3", label: "Step 3: Env vars" },
+  { href: "#sh-step-4", label: "Step 4: Deploy" },
+  { href: "#sh-step-5", label: "Step 5: Email (optional)" },
+  { href: "#sh-step-6", label: "Step 6: Cleanup (optional)" },
   { href: "#troubleshooting", label: "Troubleshooting" },
 ];
 
@@ -315,7 +291,7 @@ export default function DocsPage() {
                     key={item.href}
                     href={item.href}
                     className={`block rounded-lg py-1.5 text-sm transition hover:text-white ${
-                      item.href.startsWith("#sh-") || item.href === "#guest-mode" || item.href === "#create-account" || item.href === "#upload" || item.href === "#fields" || item.href === "#send" || item.href === "#email-notifications" || item.href === "#agency-signature" || item.href === "#byo-supabase"
+                      item.href.startsWith("#sh-") || item.href === "#guest-mode" || item.href === "#create-account" || item.href === "#upload" || item.href === "#fields" || item.href === "#send" || item.href === "#email-notifications" || item.href === "#agency-signature"
                         ? "pl-5 text-white/40"
                         : "pl-2 font-semibold text-white/60"
                     }`}
@@ -351,23 +327,13 @@ export default function DocsPage() {
                 <p>
                   Go to{" "}
                   <Link href="/admin/signup" className="text-accent hover:underline">/admin/signup</Link>{" "}
-                  and enter your email and a password. You&apos;ll get a 6-digit verification code by email. Enter it to confirm your address and you&apos;re in.
+                  and enter your agency name, email, and a password. You&apos;ll get a 6-digit verification code by email. Enter it to confirm your address, and your dashboard is ready immediately — there&apos;s no setup or connection step.
                 </p>
-                <p>
-                  After sign-up, the app asks you to connect storage before you can upload documents. You have two options:
-                </p>
-                <ul className="ml-4 list-disc space-y-1">
-                  <li>Use Studio Happens hosting (if enabled by the platform admin)</li>
-                  <li>
-                    Connect your own Supabase project, see{" "}
-                    <a href="#byo-supabase" className="text-accent hover:underline">Bring your own Supabase</a>
-                  </li>
-                </ul>
               </SubSection>
 
               <SubSection id="upload" title="Uploading a document">
                 <p>
-                  From the dashboard, click "Upload document" and select a PDF. The file uploads to storage and the editor opens automatically.
+                  From the dashboard, click "Upload document" and select a PDF. The editor opens automatically once the upload finishes.
                 </p>
                 <p>
                   Flat PDFs (scanned or printed) work best. PDFs with interactive form fields may not render correctly in the signing page.
@@ -452,45 +418,6 @@ export default function DocsPage() {
                   The downloaded PDF contains both the client&apos;s signature and your agency signature.
                 </p>
               </SubSection>
-
-              <SubSection id="byo-supabase" title="Bring your own Supabase (BYO mode)">
-                <p>
-                  By default on Studio Happens hosting, documents go into a shared storage instance. If you&apos;d rather keep documents in your own Supabase project, you can connect it from Settings.
-                </p>
-                <ol className="ml-4 list-decimal space-y-1.5">
-                  <li>
-                    Create a Supabase project at{" "}
-                    <a href="https://supabase.com" target="_blank" rel="noopener noreferrer" className="text-accent hover:underline">
-                      supabase.com
-                    </a>{" "}
-                    (the free tier is enough)
-                  </li>
-                  <li>
-                    In the Supabase SQL editor, run the contents of{" "}
-                    <a
-                      href="https://github.com/Niranjan-M-T/open-sign/blob/master/db/schema.sql"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-accent hover:underline"
-                    >
-                      db/schema.sql
-                    </a>
-                  </li>
-                  <li>
-                    In Storage, create a private bucket named <InlineCode>documents</InlineCode>
-                  </li>
-                  <li>
-                    Go to Project Settings &rarr; API and copy the Project URL and service-role key
-                  </li>
-                  <li>In the app, go to Settings &rarr; Supabase connection and paste both</li>
-                </ol>
-                <p>
-                  Your documents will now go into your own bucket. The service-role key is encrypted with AES-256-GCM before being stored, and is never returned to the browser.
-                </p>
-                <Callout type="warn">
-                  The service-role key grants full admin access to your Supabase project. Use a dedicated project for documents, not the same one that holds your other app data.
-                </Callout>
-              </SubSection>
             </Section>
 
             <div className="border-t border-white/10" />
@@ -507,18 +434,18 @@ export default function DocsPage() {
                 >
                   Open Sign
                 </a>
-                , the single-tenant version built for exactly this. One admin, one Supabase project, no multi-account
-                complexity. It&apos;s MIT-licensed and runs on any Node.js host. The guide below uses Render, since
-                the repo ships a ready-made Render blueprint, but Vercel, Railway, and Fly.io all work with minor
-                changes.
+                , the single-tenant version built for exactly this. One admin, no third-party database, no
+                multi-account complexity — it stores everything in its own SQLite file. It&apos;s MIT-licensed and
+                runs on any Node.js host. The guide below uses Render, since the repo ships a ready-made Render
+                blueprint, but Vercel, Railway, and Fly.io all work with minor changes (any host that can mount a
+                persistent volume for the data directory).
               </p>
 
               <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-5 text-sm text-white/70">
                 <p className="font-semibold text-white">What you need</p>
                 <ul className="mt-3 ml-4 list-disc space-y-1">
                   <li>A GitHub account, to fork the repo</li>
-                  <li>One Supabase project (the free tier is enough)</li>
-                  <li>A hosting platform (Render&apos;s free tier works)</li>
+                  <li>A hosting platform with a persistent disk/volume (Render&apos;s starter tier works)</li>
                   <li>Optionally, a Resend account if you want the signed PDF emailed automatically</li>
                 </ul>
               </div>
@@ -541,39 +468,7 @@ cd open-sign
 npm install`}</CodeBlock>
               </SubSection>
 
-              <SubSection id="sh-step-2" title="Step 2: Set up Supabase">
-                <p>
-                  Open Sign uses one Supabase project for everything: the documents table and the PDF files in
-                  storage.
-                </p>
-                <ol className="ml-4 list-decimal space-y-1.5">
-                  <li>
-                    Create a project at{" "}
-                    <a href="https://supabase.com" target="_blank" rel="noopener noreferrer" className="text-accent hover:underline">
-                      supabase.com
-                    </a>
-                  </li>
-                  <li>
-                    In the SQL editor, run{" "}
-                    <a
-                      href="https://github.com/Niranjan-M-T/open-sign/blob/master/db/schema.sql"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-accent hover:underline"
-                    >
-                      db/schema.sql
-                    </a>
-                  </li>
-                  <li>
-                    In Storage, create a private bucket named <InlineCode>documents</InlineCode>. Set its file size
-                    limit to 25 MB and restrict the allowed MIME type to <InlineCode>application/pdf</InlineCode>,
-                    so a stolen upload link can&apos;t be used to flood your storage with arbitrary files.
-                  </li>
-                  <li>Go to Project Settings &rarr; API and note the Project URL and the service-role key</li>
-                </ol>
-              </SubSection>
-
-              <SubSection id="sh-step-3" title="Step 3: Generate your admin password">
+              <SubSection id="sh-step-2" title="Step 2: Generate your admin password">
                 <p>
                   Open Sign has a single administrator, protected by a password hash, not a database of user
                   accounts.
@@ -585,18 +480,17 @@ npm install`}</CodeBlock>
                 </p>
               </SubSection>
 
-              <SubSection id="sh-step-4" title="Step 4: Environment variables">
+              <SubSection id="sh-step-3" title="Step 3: Environment variables">
                 <p>
                   Copy <InlineCode>.env.example</InlineCode> to <InlineCode>.env.local</InlineCode> for local
                   development. On Render, add the same values in the Environment tab of your web service.
                 </p>
-                <CodeBlock>{`# ── Supabase (your single project) ─────────────────────────
-SUPABASE_URL=https://xxxxxxxxxxxx.supabase.co
-SUPABASE_SERVICE_ROLE_KEY=eyJ...
-SUPABASE_BUCKET=documents
+                <CodeBlock>{`# ── Storage (a local SQLite file + a folder for PDFs) ───────
+DATABASE_PATH=./data/open-sign.db
+STORAGE_DIR=./data/documents
 
 # ── Admin auth ──────────────────────────────────────────────
-ADMIN_PASSWORD_HASH=      # from Step 3
+ADMIN_PASSWORD_HASH=      # from Step 2
 # Random secret used to sign the admin session cookie. Generate with:
 #   node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
 AUTH_SECRET=
@@ -614,14 +508,13 @@ CLEANUP_SECRET=
 NEXT_PUBLIC_APP_URL=https://your-app.onrender.com
 NEXT_PUBLIC_APP_NAME=Open Sign`}</CodeBlock>
                 <Callout type="info">
-                  Only <InlineCode>SUPABASE_URL</InlineCode>, <InlineCode>SUPABASE_SERVICE_ROLE_KEY</InlineCode>,{" "}
-                  <InlineCode>ADMIN_PASSWORD_HASH</InlineCode>, and <InlineCode>AUTH_SECRET</InlineCode> are
+                  Only <InlineCode>ADMIN_PASSWORD_HASH</InlineCode> and <InlineCode>AUTH_SECRET</InlineCode> are
                   required. Everything else has a sensible default or is safe to leave blank.
                 </Callout>
               </SubSection>
 
-              <SubSection id="sh-step-5" title="Step 5: Deploy">
-                <p>The repo includes a <InlineCode>render.yaml</InlineCode> blueprint, so on Render this is quick:</p>
+              <SubSection id="sh-step-4" title="Step 4: Deploy">
+                <p>The repo includes a <InlineCode>render.yaml</InlineCode> blueprint with a persistent disk already configured, so on Render this is quick:</p>
                 <ol className="ml-4 list-decimal space-y-1.5">
                   <li>
                     Go to{" "}
@@ -630,25 +523,26 @@ NEXT_PUBLIC_APP_NAME=Open Sign`}</CodeBlock>
                     </a>{" "}
                     and create a new Blueprint from your fork
                   </li>
-                  <li>Fill in the environment variables from Step 4 in the dashboard</li>
+                  <li>Fill in the environment variables from Step 3 in the dashboard</li>
                   <li>Deploy</li>
                 </ol>
                 <p>
                   On any other Node host, the build command is <InlineCode>npm install && npm run build</InlineCode>{" "}
-                  and the start command is <InlineCode>npm start</InlineCode>.
+                  and the start command is <InlineCode>npm start</InlineCode>. Make sure the directory holding{" "}
+                  <InlineCode>DATABASE_PATH</InlineCode> and <InlineCode>STORAGE_DIR</InlineCode> is a persistent
+                  volume — otherwise every deploy wipes your documents.
                 </p>
                 <p>
                   Once it&apos;s live, open <InlineCode>/admin/login</InlineCode> on your new URL and sign in with
-                  the password you hashed in Step 3.
+                  the password you hashed in Step 2.
                 </p>
                 <Callout type="info">
-                  Render&apos;s free tier spins down after 15 minutes of inactivity, and the next request takes 30
-                  to 60 seconds to wake it back up. Fine for testing, worth a paid instance (or a host that doesn&apos;t
-                  sleep) once clients depend on it.
+                  Render Disks (persistent volumes) require a paid instance type, not the free tier. Any host with a
+                  persistent volume works the same way — Fly.io, Railway, or a plain VPS.
                 </Callout>
               </SubSection>
 
-              <SubSection id="sh-step-6" title="Step 6: Email notifications (optional)">
+              <SubSection id="sh-step-5" title="Step 5: Email notifications (optional)">
                 <p>
                   Set <InlineCode>RESEND_API_KEY</InlineCode> to have the signed PDF emailed automatically the
                   moment a client signs.
@@ -669,7 +563,7 @@ NEXT_PUBLIC_APP_NAME=Open Sign`}</CodeBlock>
                 </ol>
               </SubSection>
 
-              <SubSection id="sh-step-7" title="Step 7: Retention cleanup (optional)">
+              <SubSection id="sh-step-6" title="Step 6: Retention cleanup (optional)">
                 <p>
                   Left unset, Open Sign keeps every document forever. To auto-delete old ones, set{" "}
                   <InlineCode>DOCUMENT_RETENTION_DAYS</InlineCode> (say, 30) and{" "}
@@ -714,48 +608,26 @@ NEXT_PUBLIC_APP_NAME=Open Sign`}</CodeBlock>
 
               <div className="space-y-3">
 
-                <TroubleshootItem q='"Bucket not found" when uploading a document'>
+                <TroubleshootItem q="Document upload fails">
                   <p className="font-medium text-white/90">On Studio Happens hosting:</p>
                   <p>
-                    This is almost always a temporary outage on the shared instance. Wait a minute and try again. If
-                    it keeps happening, let us know through the{" "}
+                    Check the file is a PDF under 25 MB and you&apos;re under your 250 MB storage cap. If it keeps
+                    failing, let us know through the{" "}
                     <Link href="/contact" className="text-accent hover:underline">Contact page</Link>.
                   </p>
                   <p className="font-medium text-white/90 mt-3">Self-hosting Open Sign:</p>
                   <p>
-                    Check that <InlineCode>SUPABASE_URL</InlineCode> in your environment points at the right project
-                    and uses <InlineCode>https://</InlineCode>. Then open that Supabase project &rarr; Storage and
-                    confirm a private bucket named <InlineCode>documents</InlineCode> exists (or whatever you set{" "}
-                    <InlineCode>SUPABASE_BUCKET</InlineCode> to). If it&apos;s missing, create it and try again.
-                  </p>
-                  <p className="mt-2">
-                    Supabase also returns this exact message when the service-role key doesn&apos;t match the
-                    project&apos;s JWT secret, not just when the bucket is genuinely missing. Copy{" "}
-                    <InlineCode>SUPABASE_SERVICE_ROLE_KEY</InlineCode> again from Project Settings &rarr; API if the
-                    bucket is confirmed to exist.
+                    Confirm the process can write to the directories set by <InlineCode>DATABASE_PATH</InlineCode>{" "}
+                    and <InlineCode>STORAGE_DIR</InlineCode>. On most hosts this means those paths need to point
+                    inside a mounted persistent volume the app has write access to.
                   </p>
                 </TroubleshootItem>
 
-                <TroubleshootItem q='Upload fails with what looks like a CORS error ("No Access-Control-Allow-Origin")'>
+                <TroubleshootItem q="Upload fails with a 413 or body-too-large error behind a reverse proxy">
                   <p>
-                    The browser uploads the PDF directly to Supabase storage using a signed URL, so this request
-                    never touches your own server. If something in front of Supabase, a reverse proxy, load
-                    balancer, or CDN, rejects the request for an unrelated reason, its error page usually carries no
-                    CORS header. The browser can&apos;t read the real status code, so it reports the generic CORS
-                    message instead of telling you what actually happened.
-                  </p>
-                  <p className="mt-2">
-                    The most common real cause on a self-hosted VPS is a request body size limit. nginx defaults to
-                    about 1 MB, so any real PDF gets rejected with a <InlineCode>413</InlineCode> before it reaches
-                    Supabase, and that 413 page has no CORS header. Test directly with curl to see the real status:
-                  </p>
-                  <CodeBlock>{`# Small body: reaches Supabase (expect 400, not a network error)
-curl -i -X PUT --data "test" "<your-signed-upload-url>"
-
-# ~2MB body: if this returns 413, your proxy is capping the body size
-head -c 2000000 /dev/zero | curl -i -X PUT --data-binary @- "<your-signed-upload-url>"`}</CodeBlock>
-                  <p className="mt-2">
-                    If you see <InlineCode>413</InlineCode>, raise the limit in your nginx config and reload:
+                    Documents upload directly to your own server now (no third-party storage in the loop), so a 413
+                    means a reverse proxy in front of the app — nginx, a load balancer — is capping the request body
+                    before it reaches Next.js. nginx defaults to about 1 MB.
                   </p>
                   <CodeBlock>{`# inside the http { } block of nginx.conf
 client_max_body_size 50m;`}</CodeBlock>
@@ -764,18 +636,6 @@ client_max_body_size 50m;`}</CodeBlock>
                     Editing the config file alone doesn&apos;t apply it. nginx keeps serving the old limit until you
                     reload.
                   </Callout>
-                </TroubleshootItem>
-
-                <TroubleshootItem q='"Connect your database first" on the dashboard'>
-                  <p>
-                    Your account is in bring-your-own mode with no Supabase connection saved yet. Go to Settings and
-                    either paste a Supabase project URL and service-role key, or switch to Studio Happens hosting
-                    from the same page.
-                  </p>
-                  <p className="mt-2">
-                    Saving runs a test query first, so a bad key gets rejected immediately instead of failing later
-                    on your first upload.
-                  </p>
                 </TroubleshootItem>
 
                 <TroubleshootItem q="Email notifications not arriving after a client signs">
@@ -799,41 +659,12 @@ client_max_body_size 50m;`}</CodeBlock>
                   </p>
                 </TroubleshootItem>
 
-                <TroubleshootItem q="Guest mode fails on upload">
-                  <p>
-                    Guest mode writes into a separate bucket from regular accounts. If that bucket doesn&apos;t
-                    exist yet, create a private bucket named <InlineCode>guest-documents</InlineCode> in the control
-                    Supabase project, confirm <InlineCode>GUEST_STORAGE_BUCKET=guest-documents</InlineCode> is set,
-                    and redeploy.
-                  </p>
-                </TroubleshootItem>
-
-                <TroubleshootItem q="Storage usage shows 0 MB even after uploading">
-                  <p>
-                    The usage meter reads the <InlineCode>file_size_bytes</InlineCode> column on the{" "}
-                    <InlineCode>documents</InlineCode> table. An older database that predates this column reports
-                    everything as zero. Run this once in the Supabase SQL editor:
-                  </p>
-                  <CodeBlock>{`alter table documents
-  add column if not exists file_size_bytes bigint not null default 0;`}</CodeBlock>
-                  <p className="mt-2">It&apos;s a no-op if the column is already there.</p>
-                </TroubleshootItem>
-
-                <TroubleshootItem q="Supabase project is paused">
-                  <p>
-                    Supabase&apos;s free tier pauses a project after a week with no database activity, and every API
-                    call fails until you restore it. Open the project dashboard and click Restore project; it&apos;s
-                    back within a minute or two. Hitting it with at least one request a week (a health check is
-                    enough) keeps it awake, or move to a paid plan if that's a hassle.
-                  </p>
-                </TroubleshootItem>
-
-                <TroubleshootItem q="Password reset email not arriving">
-                  <p>Password resets go through Supabase Auth, which sends mail through your Resend key.</p>
+                <TroubleshootItem q="Password reset code not arriving">
+                  <p>Password resets send a 6-digit code by email through your platform Resend key.</p>
                   <ol className="ml-4 list-decimal space-y-1.5 mt-2">
-                    <li>Confirm <InlineCode>RESEND_API_KEY</InlineCode> is set at the platform level, not just per account</li>
-                    <li>In Supabase &rarr; Authentication &rarr; SMTP settings, confirm Resend is wired up as the provider</li>
+                    <li>Confirm <InlineCode>RESEND_API_KEY</InlineCode> is set at the platform level</li>
                     <li>Check spam, then check Resend &rarr; Emails for a failed send with a reason attached</li>
+                    <li>Codes expire after 5 minutes — request a fresh one if it&apos;s been longer</li>
                   </ol>
                 </TroubleshootItem>
 

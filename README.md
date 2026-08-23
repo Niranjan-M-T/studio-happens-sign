@@ -1,45 +1,53 @@
 # Studio Happens — Sign
 
 A lightweight, **multi-tenant**, DocuSign-style e-signature tool. Each agency
-signs up, connects **their own** free Supabase project, uploads a PDF, places
-signature / name / date / agency-signature boxes on the page, shares a link,
-and their client signs from a phone. The signed PDF — with the client's drawn
-signature, the agency's reusable counter-signature, name, date, and an audit
-line stamped in — is downloadable from a per-agency dashboard.
+signs up, uploads a PDF, places signature / name / date / agency-signature
+boxes on the page, shares a link, and their client signs from a phone. The
+signed PDF — with the client's drawn signature, the agency's reusable
+counter-signature, name, date, and an audit line stamped in — is downloadable
+from a per-agency dashboard.
 
 - **Agency sign-up / login:** `/admin/signup`, `/admin/login`
 - **Agency dashboard:** `/admin` · **Settings:** `/admin/settings`
 - **Client signing link:** `/sign/<agencyId>/<token>` (mobile-first, no login)
-- **Stack:** Next.js 16 (App Router) · Supabase (Postgres + Storage) · pdf.js · pdf-lib · Tailwind v4
+- **Stack:** Next.js 16 (App Router) · SQLite (`better-sqlite3`) · local disk storage · pdf.js · pdf-lib · Tailwind v4
 - **Hosting target:** Render at `sign.studiohappens.tech`
 
 ---
 
 ## How multi-tenancy works
 
-- **Control plane** — the platform's own Supabase project holds a single
-  `agencies` table: accounts (email + bcrypt password) plus each agency's
-  **encrypted** connection settings and reusable signature. No client documents
-  live here. Schema: [`db/control-schema.sql`](db/control-schema.sql).
-- **Data plane** — each agency connects **their own** Supabase project, which
-  holds their `documents` + `signature_fields` tables and a private `documents`
-  storage bucket. Schema: [`db/schema.sql`](db/schema.sql).
-- Signing links embed the agency id (`/sign/<agencyId>/<token>`) so the public
-  page can resolve the correct agency's database.
+One shared SQLite database file holds everything: `agencies` (accounts —
+email + bcrypt password + settings), `documents`, `signature_fields`, and
+`email_otps`. Every agency's rows are isolated by `agency_id`, and their PDFs
+live under their own subfolder of `STORAGE_DIR`. There's no external
+database to connect — an account is immediately usable right after sign-up.
+
+Signing links embed the agency id (`/sign/<agencyId>/<token>`) so the public
+page can look up the right agency and scope the document lookup to them.
+
+A fixed `GUEST_AGENCY_ID` handles the no-signup "guest" flow (`/guest`):
+documents are tagged to that id and to an anonymous cookie session instead of
+a real account, and auto-delete after 30 days.
+
+### Auth
+
+Homegrown, not a third-party auth provider: bcrypt password hashes stored on
+the `agencies` row, and a `jose`-signed JWT session cookie carrying the
+agency id (`lib/session.ts`). `proxy.ts` verifies that cookie on every
+`/admin` and `/api/admin` request. Password reset and email-change
+confirmation go through a 6-digit OTP emailed via Resend
+(`lib/otp.ts` + `email_otps` table).
 
 ### Security model (agency secrets)
 
-Because an agency connects with their Supabase **service-role key** (which has
-full admin over that project), the app treats it carefully:
+Each agency can optionally add their own Resend API key so signed PDFs get
+emailed automatically. That key is:
 
-- Service-role and Resend keys are **encrypted at rest** (AES-256-GCM via
-  [`lib/crypto.ts`](lib/crypto.ts), keyed by `ENCRYPTION_KEY`). A database dump
-  alone can't reveal them.
-- Keys are **write-only** in the UI — entered once, never sent back to the
-  browser.
-- Agencies are told to use a **dedicated** Supabase project for signing, so the
-  key's blast radius is limited to their signing data.
-- The code is open source so anyone can verify exactly how their key is handled.
+- **Encrypted at rest** (AES-256-GCM via [`lib/crypto.ts`](lib/crypto.ts),
+  keyed by `ENCRYPTION_KEY`). A database dump alone can't reveal it.
+- **Write-only** in the UI — entered once, never sent back to the browser.
+- The code is open source so anyone can verify exactly how it's handled.
 
 ---
 
@@ -47,22 +55,20 @@ full admin over that project), the app treats it carefully:
 
 ### 1. Prerequisites
 - Node.js 20+ (built with 22)
-- A free [Supabase](https://supabase.com) project for the **control plane**
-- A free [Render](https://render.com) account (for deploy)
+- A host with a **persistent volume** for production (the SQLite file + PDFs
+  need to survive restarts/redeploys) — a Render disk, a Coolify/Docker
+  volume, or any VPS
 
-### 2. Control-plane database
-In your platform Supabase project → **SQL Editor → New query**, paste
-[`db/control-schema.sql`](db/control-schema.sql) and run it (creates `agencies`).
-
-### 3. Environment variables
+### 2. Environment variables
 Copy `.env.example` to `.env.local` and fill it in:
 
 ```bash
-NEXT_PUBLIC_SUPABASE_URL=https://xxxx.supabase.co   # CONTROL project
-SUPABASE_SERVICE_ROLE_KEY=eyJ...                     # CONTROL service_role
-ENCRYPTION_KEY=...                                   # 32-byte base64 (see below)
-AUTH_SECRET=...                                      # random 32+ chars
-NEXT_PUBLIC_APP_URL=http://localhost:3000            # prod: https://sign.studiohappens.tech
+DATABASE_PATH=./data/studio-happens-sign.db
+STORAGE_DIR=./data/documents
+ENCRYPTION_KEY=...    # 32-byte base64 (see below)
+AUTH_SECRET=...       # random 32+ chars
+RESEND_API_KEY=re_... # platform key, used for OTP emails (signup / password reset)
+NEXT_PUBLIC_APP_URL=http://localhost:3000   # prod: https://sign.studiohappens.tech
 ```
 
 ```bash
@@ -73,34 +79,33 @@ node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
 ```
 
 > ⚠️ `ENCRYPTION_KEY` must be the **same** in every environment that reads the
-> data (local + Render). If it changes, previously-encrypted agency keys can no
-> longer be decrypted and agencies must reconnect.
+> data. If it changes, previously-encrypted Resend keys can no longer be
+> decrypted and agencies must re-add theirs in Settings.
 
-### 4. Run locally
+### 3. Run locally
 ```bash
 npm install
 npm run dev          # → http://localhost:3000/admin/signup
 ```
 
-### 5. Deploy to Render
-This repo includes [`render.yaml`](render.yaml). **New + → Blueprint** → pick the
-repo → fill in the blanked env vars (`NEXT_PUBLIC_SUPABASE_URL`,
-`SUPABASE_SERVICE_ROLE_KEY`, `ENCRYPTION_KEY`, `AUTH_SECRET`) **without** `\$`
-escaping. Add the custom domain under **Settings → Custom Domains**.
+### 4. Deploy to Render
+This repo includes [`render.yaml`](render.yaml), with a persistent disk
+already configured. **New + → Blueprint** → pick the repo → fill in the
+blanked env vars (`ENCRYPTION_KEY`, `AUTH_SECRET`, `RESEND_API_KEY`). Add the
+custom domain under **Settings → Custom Domains**.
 
-> Render's free tier sleeps after ~15 min idle. Ping `GET /api/health` every
-> ~10 min with a free uptime monitor (cron-job.org / UptimeRobot) to keep it warm.
+Render Disks require a paid instance type, not the free tier — the blueprint
+uses `starter`. Any host with a persistent volume works the same way.
 
 ---
 
 ## Use it (an agency)
 
-1. **Sign up** at `/admin/signup` (agency name + email + password).
-2. On **Settings**, create a free **dedicated** Supabase project, run the setup
-   SQL shown there in its SQL Editor, then paste your **Project URL** +
-   **service_role key**. The app verifies the connection and auto-creates the
-   private storage bucket. (Optional: add a Resend API key to email signed PDFs,
-   and draw a reusable signature for counter-signing.)
+1. **Sign up** at `/admin/signup` (agency name + email + password, verified
+   with a 6-digit email code). The dashboard is ready immediately — no setup
+   step.
+2. On **Settings**, optionally add a Resend API key to email signed PDFs,
+   and draw a reusable signature for counter-signing.
 3. **Upload document** → place **Signature / Name / Date / Agency signature**
    boxes → **Generate signing link** → share the `/sign/<agencyId>/<token>` URL.
 4. The client opens it on their phone, draws a signature, types their name,
@@ -114,20 +119,22 @@ escaping. Add the custom domain under **Settings → Custom Domains**.
 
 ```
 app/
-  admin/(login, signup, settings, page, documents/[id])
+  admin/(login, signup, forgot, settings, page, super, documents/[id])
   sign/[agencyId]/[token]/   mobile signing page
-  api/auth/...               signup, login, logout
-  api/admin/...              connection, settings, documents CRUD, send, pdf
+  guest/                     no-signup upload + editor
+  api/auth/...               signup, login, logout, otp, forgot, reset
+  api/admin/...              settings, email, otp, account, documents CRUD, send, pdf
   api/sign/[agencyId]/[token]/...  stream PDF, submit signature, download signed
+  api/guest/documents/...    guest upload/edit/send flow
+  api/cleanup                 purge documents older than 30 days
   api/health                 keep-alive ping endpoint
 components/                  SettingsForm, DocumentEditor, SignFlow, SignaturePad, ...
-lib/                         control (control DB), agency (per-agency client),
-                             crypto (AES-256-GCM), supabase (storage helpers),
-                             session (JWT), pdf-stamp, email, tokens, types
+lib/                         db (SQLite + queries), storage (local disk),
+                             agency (session/context resolution), crypto (AES-256-GCM),
+                             session (JWT), otp, pdf-stamp, email, tokens, types
 proxy.ts                     auth gate for /admin + /api/admin (Next 16 "proxy")
-db/control-schema.sql        platform `agencies` table
-db/schema.sql                per-agency `documents` + `signature_fields`
-render.yaml                  Render Blueprint
+db/schema.sql                reference copy of the schema (lib/db.ts creates it on boot)
+render.yaml                  Render Blueprint (includes a persistent disk)
 ```
 
 ## Notes & limitations
@@ -135,7 +142,9 @@ render.yaml                  Render Blueprint
   agreements under ESIGN/eIDAS. It is **not** a regulated/qualified e-signature
   provider for high-stakes legal documents.
 - One signer per link by design.
-- Open sign-up has no rate limiting yet — add abuse controls before promoting widely.
+- Single Node instance: the in-memory rate limiter and SQLite file both
+  assume one process. Scaling to multiple instances needs a shared rate-limit
+  store and a shared/networked database.
 
 ## License
 [MIT](LICENSE).

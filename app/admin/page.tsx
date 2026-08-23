@@ -1,9 +1,8 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { getSessionAgency, contextFor } from "@/lib/agency";
-import { isConnected } from "@/lib/control";
+import { getSessionAgency } from "@/lib/agency";
+import { listDocumentsForAgency } from "@/lib/db";
 import { SUPER_ADMIN_EMAIL } from "@/lib/constants";
-import type { DocumentRow } from "@/lib/types";
 import StatusBadge from "@/components/StatusBadge";
 import UploadButton from "@/components/UploadButton";
 import LogoutButton from "@/components/LogoutButton";
@@ -15,17 +14,9 @@ export const dynamic = "force-dynamic";
 export default async function AdminDashboard() {
   const agency = await getSessionAgency();
   if (!agency) redirect("/admin/login");
-  if (!isConnected(agency)) redirect("/admin/settings"); // onboarding
-  const ctx = contextFor(agency);
   const isSuperAdmin = agency.email === SUPER_ADMIN_EMAIL;
 
-  let query = ctx.supabase
-    .from("documents")
-    .select("*")
-    .order("created_at", { ascending: false });
-  if (ctx.scopeAgencyId) query = query.eq("agency_id", ctx.scopeAgencyId);
-  const { data, error } = await query;
-  const docs = (data ?? []) as DocumentRow[];
+  const docs = listDocumentsForAgency(agency.id);
 
   return (
     <main className="min-h-screen bg-ink text-white">
@@ -61,13 +52,6 @@ export default async function AdminDashboard() {
       </header>
 
       <div className="mx-auto max-w-5xl px-5 py-8">
-        {error && (
-          <p className="mb-4 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">
-            Couldn’t load documents: {error.message}. Check your Supabase
-            environment variables and that the schema has been created.
-          </p>
-        )}
-
         {docs.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-white/15 p-12 text-center">
             <p className="text-white/70">No documents yet.</p>

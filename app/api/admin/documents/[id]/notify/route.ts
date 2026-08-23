@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { adminAgencyContext } from "@/lib/agency";
+import { getDocumentForAgency, updateDocument } from "@/lib/db";
 
 export const runtime = "nodejs";
 
@@ -23,9 +24,13 @@ export async function PUT(
 ) {
   const ctx = await adminAgencyContext();
   if (!ctx) {
-    return NextResponse.json({ error: "Connect your database first." }, { status: 400 });
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const { id } = await params;
+  if (!getDocumentForAgency(id, ctx.scopeAgencyId)) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
+
   const body = (await req.json().catch(() => ({}))) as { emails?: string };
   const raw = body.emails ?? "";
   const emails = parseEmails(raw);
@@ -33,15 +38,7 @@ export async function PUT(
     return NextResponse.json({ error: "No valid email addresses found." }, { status: 400 });
   }
 
-  let upd = ctx.supabase
-    .from("documents")
-    .update({ notify_emails: emails.length ? emails.join(",") : null })
-    .eq("id", id);
-  if (ctx.scopeAgencyId) upd = upd.eq("agency_id", ctx.scopeAgencyId);
-  const { error } = await upd;
-  if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
-  }
+  updateDocument(id, { notify_emails: emails.length ? emails.join(",") : null });
 
   return NextResponse.json({ emails });
 }

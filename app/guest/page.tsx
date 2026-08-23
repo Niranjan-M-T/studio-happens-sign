@@ -19,25 +19,16 @@ export default function GuestUploadPage() {
     setError(null);
     setUploading(true);
     try {
-      // 1. Create the document record + get upload URL
-      const createRes = await fetch("/api/guest/documents", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: file.name.replace(/\.pdf$/i, ""), numPages: 1 }),
-      });
-      const create = await createRes.json();
-      if (!createRes.ok) throw new Error(create.error ?? "Could not start upload.");
+      const form = new FormData();
+      form.set("file", file);
+      form.set("title", file.name.replace(/\.pdf$/i, ""));
+      form.set("numPages", "1");
 
-      // 2. Upload the PDF directly to storage
-      const uploadRes = await fetch(create.signedUrl, {
-        method: "PUT",
-        headers: { "Content-Type": "application/pdf" },
-        body: file,
-      });
-      if (!uploadRes.ok) throw new Error("Upload failed. Try again.");
+      const res = await fetch("/api/guest/documents", { method: "POST", body: form });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error ?? "Could not upload document.");
 
-      // 3. Redirect to the field-placement editor
-      router.push(`/guest/${create.id}`);
+      router.push(`/guest/${data.id}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong.");
       setUploading(false);

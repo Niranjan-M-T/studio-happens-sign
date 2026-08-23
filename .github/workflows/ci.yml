@@ -18,11 +18,7 @@ jobs:
       - run: npm ci
       - run: npm run build
         env:
-          # Placeholders so the build succeeds without real secrets, the same
-          # fallback lib/supabase.ts uses for local builds.
-          NEXT_PUBLIC_SUPABASE_URL: https://placeholder.supabase.co
-          SUPABASE_SERVICE_ROLE_KEY: placeholder-key
-          ADMIN_PASSWORD_HASH: "$2b$12$placeholderplaceholderplaceholderplaceholderpl"
+          # Placeholder so the build succeeds without real secrets.
           AUTH_SECRET: placeholder-auth-secret-placeholder-auth-secret
       - name: Audit dependencies (high severity, non-blocking)
         run: npm audit --audit-level=high || true

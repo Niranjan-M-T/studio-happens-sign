@@ -1,11 +1,7 @@
 import type { NextConfig } from "next";
 
-// Content Security Policy. The signing surfaces upload PDFs directly to
-// Supabase Storage signed URLs, so connect-src must allow Supabase hosts:
-//  - BYO agencies are always https://<ref>.supabase.co (enforced in the
-//    connection route), covered by the wildcard.
-//  - The optional platform-hosted data plane lives on a custom subdomain
-//    under hosting.studiohappens.tech.
+// Content Security Policy. Documents are uploaded straight to this server
+// (multipart POST, no third-party storage), so connect-src stays 'self'.
 // 'unsafe-inline' on script-src is needed for Next's hydration bootstrap and
 // the inline JSON-LD blocks; moving to a nonce-based policy is a future
 // hardening step. blob: on worker-src/img-src is for the pdf.js worker and
@@ -30,7 +26,7 @@ const csp = [
   "img-src 'self' data: blob:",
   "font-src 'self' data:",
   "worker-src 'self' blob:",
-  "connect-src 'self' https://*.supabase.co https://*.hosting.studiohappens.tech",
+  "connect-src 'self'",
   "upgrade-insecure-requests",
 ].join("; ");
 

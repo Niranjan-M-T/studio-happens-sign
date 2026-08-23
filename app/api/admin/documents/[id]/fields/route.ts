@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { adminAgencyContext } from "@/lib/agency";
+import { getDocumentForAgency, replaceFields } from "@/lib/db";
 import type { FieldInput, FieldType } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -15,27 +16,18 @@ export async function PUT(
 ) {
   const ctx = await adminAgencyContext();
   if (!ctx) {
-    return NextResponse.json({ error: "Connect your database first." }, { status: 400 });
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const { id } = await params;
 
-  // In the shared hosted instance, confirm the document belongs to this agency
-  // before touching its fields.
-  if (ctx.scopeAgencyId) {
-    const { data: owned } = await ctx.supabase
-      .from("documents")
-      .select("id")
-      .eq("id", id)
-      .eq("agency_id", ctx.scopeAgencyId)
-      .maybeSingle();
-    if (!owned) {
-      return NextResponse.json({ error: "Not found" }, { status: 404 });
-    }
+  if (!getDocumentForAgency(id, ctx.scopeAgencyId)) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
+
   const body = (await req.json().catch(() => ({}))) as { fields?: FieldInput[] };
   const incoming = Array.isArray(body.fields) ? body.fields : [];
 
-  const rows = [];
+  const rows: FieldInput[] = [];
   for (const f of incoming) {
     const x = num01(f.x);
     const y = num01(f.y);
@@ -51,25 +43,10 @@ export async function PUT(
     ) {
       return NextResponse.json({ error: "Invalid field data." }, { status: 400 });
     }
-    rows.push({ document_id: id, page, type: f.type, x, y, width, height });
+    rows.push({ page, type: f.type, x, y, width, height });
   }
 
-  // simplest correct strategy: clear then insert
-  const { error: delErr } = await ctx.supabase
-    .from("signature_fields")
-    .delete()
-    .eq("document_id", id);
-  if (delErr) {
-    return NextResponse.json({ error: delErr.message }, { status: 500 });
-  }
-  if (rows.length > 0) {
-    const { error: insErr } = await ctx.supabase
-      .from("signature_fields")
-      .insert(rows);
-    if (insErr) {
-      return NextResponse.json({ error: insErr.message }, { status: 500 });
-    }
-  }
+  replaceFields(id, rows);
 
   return NextResponse.json({ ok: true, count: rows.length });
 }

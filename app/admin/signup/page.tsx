@@ -3,7 +3,6 @@
 import { useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { createBrowserSupabase } from "@/lib/supabase-browser";
 import RepoFooter from "@/components/RepoFooter";
 
 type Step = "form" | "otp";
@@ -59,17 +58,13 @@ export default function SignupPage() {
       body: JSON.stringify({ name: name.trim(), email: email.trim().toLowerCase(), password, otp: otp.trim() }),
     });
     const data = await res.json().catch(() => ({}));
+    setLoading(false);
     if (!res.ok) {
-      setLoading(false);
       setError(data.error ?? "Could not create account.");
       return;
     }
 
-    // Account created — sign in now.
-    const supabase = createBrowserSupabase();
-    const { error: signInErr } = await supabase.auth.signInWithPassword({ email, password });
-    setLoading(false);
-    if (signInErr) { setError(signInErr.message); return; }
+    // The signup route already signed the account in (set the session cookie).
     router.replace("/admin/settings");
     router.refresh();
   }

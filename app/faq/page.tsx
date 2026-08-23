@@ -39,7 +39,7 @@ const faqs = [
   },
   {
     q: "Is my document secure?",
-    a: "Documents go into a private storage bucket with no public access. The only way to retrieve a file is through a time-limited signed URL the server generates on demand. Each signing link uses a unique random token. Nobody can view the PDF without the exact link.",
+    a: "Documents are stored privately and served only through authenticated admin routes or a unique random signing token. Nobody can view the PDF without the exact link.",
   },
   {
     q: "What file types are supported?",
@@ -52,10 +52,6 @@ const faqs = [
   {
     q: "How do email notifications work?",
     a: "When a client signs, the platform can email the signed PDF immediately. To turn this on, add a Resend API key in Settings. You can set a From address and an Always CC address if you want copies sent to specific inboxes.",
-  },
-  {
-    q: "What is 'Bring Your Own Database'?",
-    a: "By default, your documents go into Studio Happens hosting. To store them in your own Supabase project instead, connect it in Settings. Your files then go straight into your own bucket and never touch our servers. The service-role key you paste in is encrypted with AES-256-GCM at rest and is never sent back to the browser.",
   },
   {
     q: "What is an agency signature?",
@@ -71,7 +67,7 @@ const faqs = [
   },
   {
     q: "Can I self-host Studio Happens Sign?",
-    a: "Yes. The full source code is on GitHub under the MIT licence. You need a Supabase project for auth and the control database, a second Supabase project for documents, a Resend account for emails, and a hosting platform like Render or Vercel.",
+    a: "Yes. The full source code is on GitHub under the MIT licence, as Open Sign — the single-tenant version built for self-hosting. It stores everything in its own SQLite file, so there's no third-party database to set up. You just need a hosting platform with a persistent disk (Render, Fly.io, Railway, or a plain VPS) and, optionally, a Resend account for emails.",
   },
   {
     q: "Who built this?",

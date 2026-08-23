@@ -19,7 +19,6 @@ The platform was designed and built by [Studio Happens](https://studiohappens.te
 - No account required to send or sign a document.
 - Agency signature: save a reusable signature that stamps into the document automatically when the client signs (counter-signature).
 - Email notifications via Resend when a client signs.
-- Bring your own Supabase database: files go into your own storage bucket and never touch Studio Happens servers.
 - 250 MB storage per account; documents auto-delete at 30 days.
 - Open source under the MIT licence.
 
@@ -29,10 +28,10 @@ Free. No plans, no tiers, no credit card required.
 
 ## Technical details
 
-- Built with Next.js (App Router), Supabase (auth + storage), and PDF-lib for stamping.
-- Service-role keys for bring-your-own-database mode are encrypted with AES-256-GCM at rest.
-- Each signing link uses a unique random token. Files are stored in private buckets with no public access.
-- Self-hostable on Render, Vercel, or any Node.js host. Requires two Supabase projects and a Resend account for email.
+- Built with Next.js (App Router), SQLite (better-sqlite3), local disk storage, and PDF-lib for stamping.
+- Each agency's Resend API key is encrypted with AES-256-GCM at rest.
+- Each signing link uses a unique random token. Files are stored privately with no public access.
+- Self-hostable on Render, Vercel, or any Node.js host with a persistent volume. No third-party database required — an optional Resend account enables email.
 
 ## Pages
 

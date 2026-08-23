@@ -6,9 +6,9 @@ import {
 } from "crypto";
 
 /**
- * AES-256-GCM encryption for agency secrets at rest (Supabase service-role
- * key, Resend key). A database dump alone can't reveal them — an attacker
- * also needs ENCRYPTION_KEY, which lives only in the server environment.
+ * AES-256-GCM encryption for agency secrets at rest (each agency's Resend
+ * API key). A database dump alone can't reveal them — an attacker also
+ * needs ENCRYPTION_KEY, which lives only in the server environment.
  *
  * Stored format (base64):  iv(12) | authTag(16) | ciphertext
  */

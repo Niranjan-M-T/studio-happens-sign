@@ -1,220 +1,174 @@
 # Security
 
-This is a working audit of Studio Happens Sign, last reviewed 2026-07-02. It
+This is a working audit of Studio Happens Sign, last reviewed 2026-08-23. It
 records what has been checked, what was fixed on the spot, and what's still
 open. Treat findings older than a few months as a starting point, not a
 current guarantee: verify against the code before acting on anything here.
+
+## 2026-08-23: Supabase removed entirely
+
+The app moved from Supabase (Postgres control plane + a per-agency Supabase
+project for "BYO"/hosted data) to a single local SQLite database
+(`better-sqlite3`) and local disk storage. This closes out most of the
+findings below by removing the attack surface they were about, rather than
+patching it:
+
+- **BYO Supabase keys are gone.** Agencies used to be able to paste their own
+  Supabase service-role key into Settings, which the platform could decrypt
+  and use on their behalf. That whole feature, and the risk of a server
+  compromise exposing every connected agency's own database, no longer
+  exists — there's nothing to paste, and nothing to decrypt but each
+  agency's own optional Resend key.
+- **The shared-VPS Supabase incident is moot.** The self-hosted Coolify
+  Supabase stack that crashed on 2026-07-02 (see the old writeup, kept below
+  for history) is no longer part of this app's runtime at all. There's no
+  external Postgres/Auth/Storage service to keep alive.
+- **Admin login now goes through our own rate-limited route.** Login used to
+  call `supabase.auth.signInWithPassword()` directly from the browser,
+  bypassing `lib/rate-limit.ts` entirely. `POST /api/auth/login` now handles
+  it server-side (10 attempts/IP/15 min), so this is fixed rather than
+  dependent on a third party's GoTrue config.
+- **Storage quota is enforced against the real file, always.** The old flow
+  trusted a client-reported size at row-creation time and reconciled against
+  Supabase storage later. Uploads now go through a single authenticated
+  `multipart/form-data` POST that measures the file as it's written to disk
+  — there's no separate reconciliation step because there's no window where
+  the recorded size could be wrong.
+- **Error messages stay generic.** Routes log the real error server-side and
+  return a generic message to the client, same as before — this didn't
+  depend on Supabase and needed no change.
 
 ## Summary
 
 | Area | Status |
 |---|---|
-| Storage quota bypass (client-reported file size) | Fixed 2026-06-30 |
-| Rate limiting on signup, OTP, guest uploads, signing | Fixed 2026-06-30 |
-| Security headers + CSP | Fixed 2026-06-30 |
-| Password floor raised to 8 characters | Fixed 2026-06-30 |
-| Raw error messages leaking to clients | Fixed 2026-06-30 |
-| Duplicated super-admin email check (5 files) | Fixed 2026-07-02 |
-| Timing-unsafe comparison on `CLEANUP_SECRET` | Fixed 2026-07-02 |
-| `next` on a version with known CVEs | Fixed 2026-07-02 (16.2.9 → 16.2.12) |
-| No dependency vulnerability scanning in CI | Fixed 2026-07-02 (Dependabot + `npm audit`) |
-| Admin login has no app-level rate limiting | Open, see below |
-| Shared VPS puts hosted-mode Supabase at risk from other tenants | Open, mitigations in progress |
-| No `ENCRYPTION_KEY` rotation path | Open, low priority |
+| Supabase (control plane + BYO/hosted data planes) removed | Done 2026-08-23 |
+| Storage quota bypass (client-reported file size) | Fixed 2026-08-23 (root cause removed) |
+| Admin login has no application-level rate limiting | Fixed 2026-08-23 |
+| Rate limiting on signup, OTP, guest uploads, signing | In place |
+| Security headers + CSP | In place, CSP `connect-src` simplified to `'self'` |
+| Password floor at 8 characters | In place |
+| Raw error messages leaking to clients | Fixed |
+| Duplicated super-admin email check | Fixed (one constant, `lib/constants.ts`) |
+| Timing-unsafe comparison on `CLEANUP_SECRET` | Fixed |
+| No `ENCRYPTION_KEY` rotation path (now only covers each agency's Resend key) | Open, low priority |
 | CSP relies on `unsafe-inline` for scripts and styles | Open, accepted for now |
+| Dependency audit | Needs a fresh pass post-migration, see below |
 
-## What's already fixed
+## What's in place
 
-**Storage quota bypass.** The upload route used to trust a client-reported
-`fileSizeBytes` number, so a lying client could report `0` and upload past
-the 250 MB cap. Buckets are now created with a hard 25 MB `fileSizeLimit` and
-`application/pdf`-only `allowedMimeTypes` (`lib/limits.ts`), enforced by
-Supabase storage itself, not something a client can talk around. The true
-object size is also reconciled from storage when a document is sent
-(`lib/supabase.ts` → `objectSize()`), so the quota is enforced against reality
-rather than a claim.
+**Auth.** bcrypt password hashes (cost 12) on the `agencies` row, a
+`jose`-signed JWT session cookie (`lib/session.ts`) checked by `proxy.ts` on
+every `/admin` and `/api/admin` request. Password reset and email changes
+require a 6-digit OTP emailed via Resend (`lib/otp.ts`), rate-limited both
+per-IP and per-email.
 
 **Rate limiting.** `lib/rate-limit.ts` is an in-memory fixed-window limiter
 applied to every unauthenticated endpoint that does real work: signup
-(10/IP/hour), OTP send (20/IP/hour and 5/email/15 minutes, so one address
-can't be email-bombed even from many IPs), guest document creation
-(20/IP/hour), and the public signing endpoint (30/IP/hour). It's a
-single-instance store. If this app ever runs on more than one instance behind
-a load balancer, swap the `Map` for a shared store (Redis, Upstash) or the
-limits become per-instance instead of global.
+(10/IP/hour), login (10/IP/15 min), forgot-password (20/IP/hour and
+5/email/15 min), OTP send (20/IP/hour and 5/email/15 min), guest document
+creation (20/IP/hour), and the public signing endpoint (30/IP/hour). It's a
+single-instance in-memory store — the app itself is designed to run as one
+Node process against one SQLite file, so this is consistent with the rest of
+the architecture, not a separate limitation. Scaling to multiple instances
+would need a shared store (Redis, Upstash) for both the rate limiter and the
+database.
 
 **Security headers and CSP.** Set in `next.config.ts`: HSTS,
 `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`,
 `Referrer-Policy: strict-origin-when-cross-origin`, a locked-down
-`Permissions-Policy`, and `poweredByHeader: false`. The CSP's `connect-src`
-allows `*.supabase.co` and `*.hosting.studiohappens.tech` because documents
-upload directly from the browser to Supabase storage via a signed URL.
-`script-src` allows `'wasm-unsafe-eval'` for pdf.js's WebAssembly decoders in
-production, and `'unsafe-eval'` only in development (Next's Fast Refresh
-needs it; production never ships with it).
+`Permissions-Policy`, and `poweredByHeader: false`. `connect-src` is now just
+`'self'` — uploads go straight to the app server instead of a browser-to-storage
+signed URL, so there's no longer a third-party host to allow. `script-src`
+allows `'wasm-unsafe-eval'` for pdf.js's WebAssembly decoders in production,
+and `'unsafe-eval'` only in development (Next's Fast Refresh needs it;
+production never ships with it).
 
-**Password floor.** Raised from 6 to 8 characters across signup, reset, and
-the in-app password-change flow.
-
-**Error messages.** Routes used to return raw Postgres/Supabase error text to
-the client (`{ error: err.message }`), which can leak schema details or
-internal state. These now log server-side and return a generic message.
+**Password floor.** 8 characters minimum across signup, reset, and the
+in-app password-change flow.
 
 **Duplicated super-admin check.** The platform-owner email
-(`studiohappens26@gmail.com`) was a literal string copy-pasted into five
-different files (`app/admin/page.tsx`, `app/admin/settings/page.tsx`,
-`app/admin/super/page.tsx`, `app/api/admin/documents/route.ts`,
-`app/api/admin/documents/[id]/send/route.ts`, plus two more inside
-`app/api/cleanup/route.ts`). A future rotation of that account, or a typo in
-any one copy, would silently unprotect `/admin/super` or misapply the storage
-quota exemption in some places but not others. It's now one exported constant
-in `lib/constants.ts` (`SUPER_ADMIN_EMAIL`), imported everywhere it's checked.
+(`studiohappens26@gmail.com`) is one exported constant in `lib/constants.ts`
+(`SUPER_ADMIN_EMAIL`), imported everywhere it's checked, instead of a
+copy-pasted literal.
 
-**Timing-unsafe secret comparison.** `app/api/cleanup/route.ts` compared the
-provided `?secret=` query param against `CLEANUP_SECRET` with a plain `!==`,
-which short-circuits on the first differing byte and leaks a timing signal an
-attacker could use to guess the secret byte by byte over enough requests. It
-now uses `lib/constants.ts` → `safeEqual()`, a length check followed by
-`crypto.timingSafeEqual`. In practice this endpoint is only reachable by
-whoever you gave the cron URL to, so the realistic risk was always low, but
-the fix costs nothing.
+**Timing-unsafe secret comparison.** `app/api/cleanup/route.ts` compares the
+`?secret=` query param against `CLEANUP_SECRET` via `lib/constants.ts` →
+`safeEqual()` (length check + `crypto.timingSafeEqual`), not a plain `!==`.
 
-**Outdated `next`.** `npm audit` on the pre-fix dependency tree showed real,
-Next.js-authored CVEs on 16.2.9: a middleware/proxy bypass under Turbopack
-with a single locale, SSRF in Server Actions and in rewrites via an
-attacker-controlled destination hostname, cache confusion for responses with
-request bodies, an unbounded Server Action payload on the Edge runtime, and
-unauthenticated disclosure of internal Server Function endpoints. Bumped to
-16.2.12 (a same-minor patch release, no code changes needed here), rebuilt,
-and confirmed clean with `tsc` and `next build`. Re-auditing afterward, the
-`next` package's own advisories are gone; what npm still lists under `next`
-is inherited severity from its bundled `postcss` and `sharp`, addressed
-below.
-
-**No dependency scanning.** CI ran `npm run build` and nothing else. Added
-`.github/dependabot.yml` (weekly npm scan, opens PRs automatically) and an
-`npm audit --audit-level=high` step in CI (non-blocking for now, so a
-transitive dev-tooling advisory doesn't block every deploy, but visible in
-every Actions run).
+**IDOR checks.** Every admin document route and every public signing route
+scopes its query by `agency_id` (`getDocumentForAgency`, `getDocumentByToken`
++ an explicit `agency_id` match in `lib/db.ts`), so one agency can't reach
+another agency's documents by guessing an id. Signing tokens are
+`randomBytes(24)` (192 bits), not sequential and not guessable. Guest
+document ids are `randomUUID()`.
 
 ## Open findings
 
-### Admin login has no application-level rate limiting
-
-The admin login page calls `supabase.auth.signInWithPassword()` directly from
-the browser, so it never touches our own API routes, and our
-`lib/rate-limit.ts` never sees it. Supabase Auth (GoTrue) has its own
-built-in rate limiting, which is almost certainly configured sanely on
-supabase.com, but on the **self-hosted Coolify instance**, verify the
-`GOTRUE_RATE_LIMIT_*` environment variables are actually set rather than
-assuming a safe default. Check the Coolify Supabase service's environment for
-something like `GOTRUE_RATE_LIMIT_SIGN_IN_SIGN_UPS`, and confirm it's a real
-number, not empty or absurdly high.
-
-**Priority: do soon**, specifically for the hosted-mode Coolify instance.
-
-### Shared VPS risk (the incident this audit grew out of)
-
-The hosted-mode Supabase (`api-sign.hosting.studiohappens.tech`, on Coolify)
-shares one Hostinger KVM2 VPS with host nginx, other Coolify apps
-(WordPress for a separate client site, other static sites), and whatever
-build workloads run there. On 2026-07-02 the full Supabase stack restarted
-unexpectedly (all containers showed "Up 42 minutes" against Coolify's own
-proxy and DB at "Up 11 days"), coinciding with the VPS running at 9.8/15 GB
-RAM and **zero swap**. The exact trigger wasn't proven with an OOM-kill log
-entry, but zero swap on a box running Postgres plus whatever else is heavy
-enough to fix regardless.
-
-A second, unrelated issue surfaced right after: real PDF uploads failed with
-a browser CORS error that was actually nginx's default 1 MB
-`client_max_body_size` returning a `413`, whose error page carries no CORS
-header, so the browser reported the wrong root cause entirely. Both are
-written up in more detail in project memory; the fixes:
-
-- 4 GB swap added (`/swapfile`, `vm.swappiness=10`, persisted in
-  `/etc/fstab`). Confirmed present.
-- `client_max_body_size 50m;` added to the `http {}` block of
-  `/etc/nginx/nginx.conf`, reloaded. Confirmed a 2 MB test upload now returns
-  the expected `400` instead of `413`.
-- Agreed but **not yet confirmed applied**: memory caps on the other
-  Coolify-hosted apps on this box (`NODE_OPTIONS=--max-old-space-size=2048`
-  plus a container memory limit on static-site builds, ~1g caps on
-  WordPress/MySQL) so a heavy build elsewhere can't starve Supabase again.
-  Supabase itself should stay uncapped.
-
-**Priority: confirm the resource caps are actually set in Coolify.** The
-underlying constraint (can't move off this VPS or off self-hosted Supabase)
-isn't going away, so this is about making the box resilient to its own
-tenants, not eliminating the shared risk.
-
 ### No key rotation path for `ENCRYPTION_KEY`
 
-Agency Supabase keys and Resend keys are encrypted at rest with AES-256-GCM,
+Each agency's optional Resend API key is encrypted at rest with AES-256-GCM,
 keyed by `ENCRYPTION_KEY` (`lib/crypto.ts`). If that key were ever rotated,
-every stored secret becomes undecryptable at once, and there's no migration
-tool to re-encrypt existing rows under a new key. In practice this means the
-key can never actually be rotated without every connected agency re-entering
-their Supabase key and Resend key from Settings. Worth a short runbook at
-minimum (how to detect a suspected leak, how to communicate to agencies that
-they need to reconnect), even if a zero-downtime rotation tool isn't built.
+every stored Resend key becomes undecryptable at once, and there's no
+migration tool to re-encrypt existing rows under a new key. In practice this
+means an agency would need to re-enter their Resend key from Settings after
+a rotation. The blast radius is smaller than it used to be — this key no
+longer protects a Supabase service-role key with admin access to an entire
+external project, just an email-sending API key — but a short runbook (how
+to detect a suspected leak, how to notify agencies) is still worth writing
+before it's needed.
 
-**Priority: low**, but write the runbook before it's needed, not during an
-incident.
+**Priority: low.**
 
 ### CSP still allows `unsafe-inline`
 
-`script-src` and `style-src` both include `'unsafe-inline'`, needed today for
+`script-src` and `style-src` both include `'unsafe-inline'`, needed for
 Next's hydration bootstrap, the inline JSON-LD schema blocks, and Tailwind's
-inline styles. This weakens the CSP's actual protection against injected
-inline scripts, which is most of what CSP is for. Moving to a nonce-based
-policy (Next supports this via middleware setting a per-request nonce header)
-would close this, but it's a real change to how every page renders, not a
-one-line fix.
+inline styles. This weakens the CSP's protection against injected inline
+scripts. Moving to a nonce-based policy (Next supports this via middleware
+setting a per-request nonce header) would close this, but it's a real change
+to how every page renders, not a one-line fix.
 
 **Priority: consider later.** Not urgent by itself, since the app has no
 known XSS injection point, but it's the CSP's biggest remaining gap.
 
-## Dependency posture (as of 2026-07-02)
+### Dependency audit needs a fresh pass
 
-After bumping `next`, `npm audit` still lists five packages at high severity.
-None of them are reachable by a real user request:
+The last full `npm audit` review predates this migration and was scoped
+around Supabase-adjacent packages that no longer apply
+(`@supabase/supabase-js`, `@supabase/ssr` are removed; `better-sqlite3` is
+new). Run `npm audit` again before the next deploy and re-triage from
+scratch rather than trusting the old findings below.
 
-- **`postcss`** (two copies, pulled in transitively by `@tailwindcss/postcss`
-  and by `next` itself): the flagged issues are XSS in stringified CSS
-  output and information disclosure via a crafted `sourceMappingURL` in a CSS
-  comment. Both require an attacker-controlled CSS input reaching PostCSS at
-  build time; this app's stylesheets are all authored in-repo, not accepted
-  from user input.
-- **`sharp`** (bundled by `next` for `next/image`): this app doesn't use
-  `next/image` anywhere (confirmed by grep), so this dependency is present in
-  the tree but never invoked by any code path here.
-- **`brace-expansion`** and **`js-yaml`**: both several layers deep inside
-  ESLint's own dependency tree, a dev-only tool that runs at lint time, never
-  in the deployed app.
-
-None of these justify an urgent fix given the actual attack surface, but
-Dependabot will now flag it automatically if a patched version becomes
-available, so there's no need to re-check manually.
+**Priority: do before next deploy.**
 
 ## Design decisions worth knowing, not bugs
 
-**BYO Supabase keys.** An agency can paste their own Supabase service-role
-key into Settings, which grants full admin access to their entire Supabase
-project. It's encrypted at rest and never sent back to the browser, but the
-platform's server can decrypt it on every request by design, that's how the
-feature works. A compromise of this server's environment (the
-`ENCRYPTION_KEY` plus database access) would expose every connected agency's
-Supabase project, not just this app's own data. This is the accepted
-trade-off of the "paste your own key" model versus a fully self-hosted
-per-agency deployment; it was a deliberate choice, not an oversight.
+**One shared SQLite file, one Node process.** All agencies live in one
+database file and one `STORAGE_DIR` on disk, isolated by `agency_id` in
+every query rather than by separate infrastructure. This is simpler to
+operate and reason about than the old control-plane/BYO-data-plane split,
+but it does mean a bug in the `agency_id` scoping is the whole isolation
+boundary — there's no second layer (like a separate Postgres project per
+agency) behind it. The IDOR check above is the mitigation: every route that
+touches a document is grep-checked to filter by `agency_id`.
 
-**IDOR checks.** Every admin document route and every public signing route
-scopes its query by `agency_id` in hosted mode (`scopeAgencyId` in
-`lib/agency.ts`), so one agency's dashboard can't reach another agency's
-documents by guessing an ID. Signing tokens are `randomBytes(24)` (192 bits),
-not sequential and not guessable. Guest document IDs are `randomUUID()`.
-Checked across every route in `app/api/admin/documents/**` and
-`app/api/sign/**` as part of this audit; found consistent.
+**No signed upload URLs.** Uploads go through the app server directly
+(`multipart/form-data` POST), not a two-step "get a signed URL, PUT to
+storage" pattern. This means the app server sees every upload's bytes,
+which is expected for a self-hosted single-server app and matches how
+downloads already worked.
+
+## Historical incident (pre-migration, kept for context)
+
+On 2026-07-02, the self-hosted Coolify Supabase stack this app used to
+depend on restarted unexpectedly on a shared Hostinger VPS running low on
+memory with zero swap configured. That incident, and the shared-VPS
+resource-contention risk it represented, no longer applies now that the app
+has no external Supabase dependency at all — there's nothing on that VPS for
+this app to lose availability to. The swap and `client_max_body_size` fixes
+made at the time remain in place on that VPS for whatever else still runs
+there, but are no longer relevant to this app's own security posture.
 
 ## If you find something
 

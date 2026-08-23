@@ -1,5 +1,5 @@
 import { getAgencyContext } from "@/lib/agency";
-import type { DocumentRow, FieldRow } from "@/lib/types";
+import { getDocumentByToken, listFields, updateDocument } from "@/lib/db";
 import SignFlow from "@/components/SignFlow";
 
 export const dynamic = "force-dynamic";
@@ -53,11 +53,8 @@ export default async function SignPage({
   }
   const agencyName = ctx.agency.name;
 
-  let docQuery = ctx.supabase.from("documents").select("*").eq("sign_token", token);
-  if (ctx.scopeAgencyId) docQuery = docQuery.eq("agency_id", ctx.scopeAgencyId);
-  const { data: doc } = await docQuery.single();
-
-  if (!doc) {
+  const document = getDocumentByToken(token);
+  if (!document || document.agency_id !== ctx.scopeAgencyId) {
     return (
       <Notice
         title="Link not found"
@@ -66,13 +63,12 @@ export default async function SignPage({
       />
     );
   }
-  const document = doc as DocumentRow;
 
   if (document.status === "signed") {
     return (
       <Notice
         title="Already signed"
-        body={`“${document.title}” has already been signed. Thank you!`}
+        body={`"${document.title}" has already been signed. Thank you!`}
         agencyName={agencyName}
         downloadHref={`/api/sign/${agencyId}/${token}/signed`}
       />
@@ -81,16 +77,10 @@ export default async function SignPage({
 
   // First open → mark as viewed.
   if (document.status === "sent") {
-    await ctx.supabase
-      .from("documents")
-      .update({ status: "viewed", viewed_at: new Date().toISOString() })
-      .eq("id", document.id);
+    updateDocument(document.id, { status: "viewed", viewed_at: new Date().toISOString() });
   }
 
-  const { data: fields } = await ctx.supabase
-    .from("signature_fields")
-    .select("*")
-    .eq("document_id", document.id);
+  const fields = listFields(document.id);
 
   return (
     <SignFlow
@@ -98,7 +88,7 @@ export default async function SignPage({
       token={token}
       title={document.title}
       agencyName={agencyName}
-      fields={(fields ?? []) as FieldRow[]}
+      fields={fields}
     />
   );
 }

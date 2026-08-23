@@ -1,77 +1,35 @@
 import "server-only";
-import { controlDb } from "./control";
+import { otpRateLimited, insertOtp, consumeOtp } from "./db";
 
 const OTP_TTL_MS = 5 * 60 * 1000; // 5 minutes
-const RATE_LIMIT_SECS = 60;
+const RATE_LIMIT_MS = 60 * 1000;
 const RESEND_API_URL = "https://api.resend.com/emails";
 
-export type OtpPurpose = "signup" | "password_change";
+export type OtpPurpose = "signup" | "password_change" | "password_reset";
 
 /**
- * Generate a 6-digit OTP, store it (replacing any prior one for this
- * email+purpose), and send it via Resend.
- * Throws if a code was already sent in the last RATE_LIMIT_SECS seconds.
+ * Generate a 6-digit OTP, store it, and send it via Resend.
+ * Throws if a code was already sent in the last 60 seconds.
  */
 export async function sendOtp(email: string, purpose: OtpPurpose): Promise<void> {
-  // Rate-limit: one request per 60 s per email+purpose.
-  const { data: recent } = await controlDb
-    .from("email_otps")
-    .select("created_at")
-    .eq("email", email)
-    .eq("purpose", purpose)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-
-  if (recent) {
-    const age = (Date.now() - new Date(recent.created_at).getTime()) / 1000;
-    if (age < RATE_LIMIT_SECS) {
-      throw new Error(
-        `Wait ${Math.ceil(RATE_LIMIT_SECS - age)} seconds before requesting a new code.`,
-      );
-    }
+  if (otpRateLimited(email, purpose, RATE_LIMIT_MS)) {
+    throw new Error("Wait a minute before requesting a new code.");
   }
 
-  // Replace any stale code.
-  await controlDb.from("email_otps").delete().eq("email", email).eq("purpose", purpose);
-
   const code = String(Math.floor(100000 + Math.random() * 900000));
-  const expiresAt = new Date(Date.now() + OTP_TTL_MS).toISOString();
-
-  const { error } = await controlDb
-    .from("email_otps")
-    .insert({ email, code, purpose, expires_at: expiresAt });
-  if (error) throw new Error(`Failed to store verification code: ${error.message}`);
+  const expiresAtISO = new Date(Date.now() + OTP_TTL_MS).toISOString();
+  insertOtp({ email, code, purpose, expiresAtISO });
 
   await deliverOtp(email, code, purpose);
 }
 
-/**
- * Verify a code. Returns true and deletes the row on success.
- * Returns false if the code is wrong, expired, or already used.
- */
+/** Verify a code. Returns true and deletes the row on success. */
 export async function verifyOtp(
   email: string,
   code: string,
   purpose: OtpPurpose,
 ): Promise<boolean> {
-  const { data } = await controlDb
-    .from("email_otps")
-    .select("id, expires_at")
-    .eq("email", email)
-    .eq("code", code.trim())
-    .eq("purpose", purpose)
-    .maybeSingle();
-
-  if (!data) return false;
-
-  if (new Date(data.expires_at) < new Date()) {
-    await controlDb.from("email_otps").delete().eq("id", data.id);
-    return false;
-  }
-
-  await controlDb.from("email_otps").delete().eq("id", data.id);
-  return true;
+  return consumeOtp(email, code.trim(), purpose);
 }
 
 async function deliverOtp(email: string, code: string, purpose: OtpPurpose): Promise<void> {
@@ -82,11 +40,18 @@ async function deliverOtp(email: string, code: string, purpose: OtpPurpose): Pro
     process.env.RESEND_FROM ?? "Studio Happens Sign <onboarding@resend.dev>";
 
   const isSignup = purpose === "signup";
-  const subject = isSignup ? "Your verification code" : "Confirm your password change";
-  const heading = isSignup ? "Verify your email" : "Password change request";
+  const isReset = purpose === "password_reset";
+  const subject = isSignup
+    ? "Your verification code"
+    : isReset
+      ? "Reset your password"
+      : "Confirm your password change";
+  const heading = isSignup ? "Verify your email" : isReset ? "Reset your password" : "Password change request";
   const body = isSignup
     ? "Use this code to verify your email and finish creating your account:"
-    : "Use this code to confirm you want to change your password:";
+    : isReset
+      ? "Use this code to reset your password:"
+      : "Use this code to confirm you want to change your password:";
 
   const html = `
     <div style="font-family:sans-serif;max-width:480px;margin:0 auto">

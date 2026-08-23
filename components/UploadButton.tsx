@@ -29,27 +29,17 @@ export default function UploadButton() {
       const numPages = doc.numPages;
 
       const title = file.name.replace(/\.pdf$/i, "");
-      const res = await fetch("/api/admin/documents", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title, numPages, fileSizeBytes: file.size }),
-      });
+      const form = new FormData();
+      form.set("file", file);
+      form.set("title", title);
+      form.set("numPages", String(numPages));
+
+      const res = await fetch("/api/admin/documents", { method: "POST", body: form });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        throw new Error(data.error ?? "Could not create document.");
+        throw new Error(data.error ?? "Could not upload document.");
       }
-      const { id, signedUrl } = (await res.json()) as {
-        id: string;
-        signedUrl: string;
-      };
-
-      // Upload the file straight to Supabase Storage via the signed URL.
-      const up = await fetch(signedUrl, {
-        method: "PUT",
-        headers: { "Content-Type": "application/pdf" },
-        body: file,
-      });
-      if (!up.ok) throw new Error("Upload failed.");
+      const { id } = (await res.json()) as { id: string };
 
       router.push(`/admin/documents/${id}`);
     } catch (err) {
