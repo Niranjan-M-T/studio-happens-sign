@@ -1,5 +1,7 @@
 # better-sqlite3 compiles a native module at install time via node-gyp,
 # which needs Python + a C/C++ toolchain — not present in Nixpacks' default
-# Node build environment.
+# Node build environment. Using aptPkgs (not nixPkgs) here: setting nixPkgs
+# in this file REPLACES the Node provider's own nixPkgs (nodejs/npm) instead
+# of adding to it, which breaks the build ("npm: command not found").
 [phases.setup]
-nixPkgs = ["python3", "gcc", "gnumake"]
+aptPkgs = ["python3", "make", "g++"]
