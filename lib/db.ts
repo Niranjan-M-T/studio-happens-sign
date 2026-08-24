@@ -11,13 +11,25 @@ import type { AgencyRow, DocumentRow, FieldRow, FieldInput } from "./types";
  * connections, no BYO/hosted split.
  */
 const DB_PATH = process.env.DATABASE_PATH || "./data/studio-happens-sign.db";
-fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
 
-const db = new Database(DB_PATH);
-db.pragma("journal_mode = WAL");
-db.pragma("foreign_keys = ON");
+let conn: Database.Database | null = null;
 
-db.exec(`
+/**
+ * Opens the database on first use rather than at import time. `next build`
+ * imports every route module across several worker processes to collect page
+ * data; opening the file (and running the DDL below) from all of them at once
+ * segfaults the build, and a build has no business touching the database
+ * anyway.
+ */
+function db(): Database.Database {
+  if (conn) return conn;
+
+  fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
+  const opened = new Database(DB_PATH);
+  opened.pragma("journal_mode = WAL");
+  opened.pragma("foreign_keys = ON");
+
+  opened.exec(`
   create table if not exists agencies (
     id             text primary key,
     email          text not null unique,
@@ -81,15 +93,19 @@ db.exec(`
   create index if not exists email_otps_email_purpose_idx on email_otps (email, purpose);
 `);
 
+  conn = opened;
+  return conn;
+}
+
 // ── agencies ─────────────────────────────────────────────────────────────
 
 export function getAgencyById(id: string): AgencyRow | null {
-  const row = db.prepare("select * from agencies where id = ?").get(id);
+  const row = db().prepare("select * from agencies where id = ?").get(id);
   return (row as AgencyRow) ?? null;
 }
 
 export function getAgencyByEmail(email: string): AgencyRow | null {
-  const row = db
+  const row = db()
     .prepare("select * from agencies where lower(email) = lower(?)")
     .get(email);
   return (row as AgencyRow) ?? null;
@@ -101,7 +117,7 @@ export function insertAgency(row: {
   password_hash: string;
   name: string;
 }): void {
-  db.prepare(
+  db().prepare(
     `insert into agencies (id, email, password_hash, name)
      values (@id, @email, @password_hash, @name)`,
   ).run(row);
@@ -113,30 +129,30 @@ export function updateAgency(id: string, patch: AgencyPatch): void {
   const keys = Object.keys(patch) as (keyof AgencyPatch)[];
   if (keys.length === 0) return;
   const set = keys.map((k) => `${k} = @${k}`).join(", ");
-  db.prepare(`update agencies set ${set} where id = @id`).run({ ...patch, id });
+  db().prepare(`update agencies set ${set} where id = @id`).run({ ...patch, id });
 }
 
 export function deleteAgency(id: string): void {
-  db.prepare("delete from agencies where id = ?").run(id);
+  db().prepare("delete from agencies where id = ?").run(id);
 }
 
 export function countAgencies(excludeEmail?: string): number {
   const row = excludeEmail
-    ? db
+    ? db()
         .prepare("select count(*) as n from agencies where email != ?")
         .get(excludeEmail)
-    : db.prepare("select count(*) as n from agencies").get();
+    : db().prepare("select count(*) as n from agencies").get();
   return (row as { n: number }).n;
 }
 
 export function listAgenciesCreatedSince(sinceISO: string, excludeEmail: string): AgencyRow[] {
-  return db
+  return db()
     .prepare("select * from agencies where email != ? and created_at >= ? order by created_at desc")
     .all(excludeEmail, sinceISO) as AgencyRow[];
 }
 
 export function listRecentAgencies(excludeEmail: string, limit: number): AgencyRow[] {
-  return db
+  return db()
     .prepare("select * from agencies where email != ? order by created_at desc limit ?")
     .all(excludeEmail, limit) as AgencyRow[];
 }
@@ -144,25 +160,25 @@ export function listRecentAgencies(excludeEmail: string, limit: number): AgencyR
 // ── documents ────────────────────────────────────────────────────────────
 
 export function listDocumentsForAgency(agencyId: string): DocumentRow[] {
-  return db
+  return db()
     .prepare("select * from documents where agency_id = ? order by created_at desc")
     .all(agencyId) as DocumentRow[];
 }
 
 export function getDocument(id: string): DocumentRow | null {
-  const row = db.prepare("select * from documents where id = ?").get(id);
+  const row = db().prepare("select * from documents where id = ?").get(id);
   return (row as DocumentRow) ?? null;
 }
 
 export function getDocumentForAgency(id: string, agencyId: string): DocumentRow | null {
-  const row = db
+  const row = db()
     .prepare("select * from documents where id = ? and agency_id = ?")
     .get(id, agencyId);
   return (row as DocumentRow) ?? null;
 }
 
 export function getDocumentForGuest(id: string, guestSessionId: string, guestAgencyId: string): DocumentRow | null {
-  const row = db
+  const row = db()
     .prepare(
       "select * from documents where id = ? and agency_id = ? and guest_session_id = ?",
     )
@@ -171,7 +187,7 @@ export function getDocumentForGuest(id: string, guestSessionId: string, guestAge
 }
 
 export function getDocumentByToken(token: string): DocumentRow | null {
-  const row = db.prepare("select * from documents where sign_token = ?").get(token);
+  const row = db().prepare("select * from documents where sign_token = ?").get(token);
   return (row as DocumentRow) ?? null;
 }
 
@@ -185,7 +201,7 @@ export function insertDocument(row: {
   file_size_bytes?: number;
   status: string;
 }): void {
-  db.prepare(
+  db().prepare(
     `insert into documents
        (id, agency_id, guest_session_id, title, storage_path, num_pages, file_size_bytes, status)
      values
@@ -203,22 +219,22 @@ export function updateDocument(id: string, patch: DocumentPatch): void {
   const keys = Object.keys(patch) as (keyof DocumentPatch)[];
   if (keys.length === 0) return;
   const set = keys.map((k) => `${k} = @${k}`).join(", ");
-  db.prepare(`update documents set ${set} where id = @id`).run({ ...patch, id });
+  db().prepare(`update documents set ${set} where id = @id`).run({ ...patch, id });
 }
 
 export function deleteDocument(id: string): void {
-  db.prepare("delete from documents where id = ?").run(id);
+  db().prepare("delete from documents where id = ?").run(id);
 }
 
 /** Sum of file_size_bytes for an agency's documents, optionally excluding one doc. */
 export function sumFileSizeForAgency(agencyId: string, excludeId?: string): number {
   const row = excludeId
-    ? db
+    ? db()
         .prepare(
           "select coalesce(sum(file_size_bytes),0) as total from documents where agency_id = ? and id != ?",
         )
         .get(agencyId, excludeId)
-    : db
+    : db()
         .prepare("select coalesce(sum(file_size_bytes),0) as total from documents where agency_id = ?")
         .get(agencyId);
   return (row as { total: number }).total;
@@ -227,13 +243,13 @@ export function sumFileSizeForAgency(agencyId: string, excludeId?: string): numb
 /** Selects and deletes documents older than the cutoff (optionally excluding one agency); returns what was removed. */
 export function deleteDocumentsOlderThan(cutoffISO: string, excludeAgencyId?: string): DocumentRow[] {
   const old = excludeAgencyId
-    ? (db
+    ? (db()
         .prepare("select * from documents where created_at < ? and agency_id != ?")
         .all(cutoffISO, excludeAgencyId) as DocumentRow[])
-    : (db.prepare("select * from documents where created_at < ?").all(cutoffISO) as DocumentRow[]);
+    : (db().prepare("select * from documents where created_at < ?").all(cutoffISO) as DocumentRow[]);
   if (old.length > 0) {
     const placeholders = old.map(() => "?").join(",");
-    db.prepare(`delete from documents where id in (${placeholders})`).run(
+    db().prepare(`delete from documents where id in (${placeholders})`).run(
       ...old.map((d) => d.id),
     );
   }
@@ -242,7 +258,7 @@ export function deleteDocumentsOlderThan(cutoffISO: string, excludeAgencyId?: st
 
 /** Per-agency doc count + storage totals, for the super-admin dashboard. */
 export function storageStatsByAgency(excludeAgencyId: string): { agency_id: string; doc_count: number; used_bytes: number }[] {
-  return db
+  return db()
     .prepare(
       `select agency_id, count(*) as doc_count, coalesce(sum(file_size_bytes),0) as used_bytes
        from documents where agency_id != ? group by agency_id`,
@@ -253,22 +269,22 @@ export function storageStatsByAgency(excludeAgencyId: string): { agency_id: stri
 // ── signature_fields ────────────────────────────────────────────────────
 
 export function listFields(documentId: string): FieldRow[] {
-  return db
+  return db()
     .prepare("select * from signature_fields where document_id = ?")
     .all(documentId) as FieldRow[];
 }
 
 export function deleteFields(documentId: string): void {
-  db.prepare("delete from signature_fields where document_id = ?").run(documentId);
+  db().prepare("delete from signature_fields where document_id = ?").run(documentId);
 }
 
 export function replaceFields(documentId: string, fields: FieldInput[]): void {
-  const insert = db.prepare(
+  const insert = db().prepare(
     `insert into signature_fields (id, document_id, page, type, x, y, width, height)
      values (@id, @document_id, @page, @type, @x, @y, @width, @height)`,
   );
-  const tx = db.transaction((rows: FieldInput[]) => {
-    db.prepare("delete from signature_fields where document_id = ?").run(documentId);
+  const tx = db().transaction((rows: FieldInput[]) => {
+    db().prepare("delete from signature_fields where document_id = ?").run(documentId);
     for (const f of rows) {
       insert.run({ id: randomUUID(), document_id: documentId, ...f });
     }
@@ -281,7 +297,7 @@ export function replaceFields(documentId: string, fields: FieldInput[]): void {
 /** True if an OTP for this email+purpose was created in the last `withinMs` ms. */
 export function otpRateLimited(email: string, purpose: string, withinMs: number): boolean {
   const cutoff = new Date(Date.now() - withinMs).toISOString();
-  const row = db
+  const row = db()
     .prepare(
       "select 1 from email_otps where email = ? and purpose = ? and created_at > ? limit 1",
     )
@@ -295,7 +311,7 @@ export function insertOtp(row: {
   purpose: string;
   expiresAtISO: string;
 }): void {
-  db.prepare(
+  db().prepare(
     `insert into email_otps (id, email, code, purpose, expires_at)
      values (@id, @email, @code, @purpose, @expires_at)`,
   ).run({
@@ -310,12 +326,12 @@ export function insertOtp(row: {
 /** Verifies + consumes (deletes) a matching, unexpired OTP. Returns true if valid. */
 export function consumeOtp(email: string, code: string, purpose: string): boolean {
   const now = new Date().toISOString();
-  const row = db
+  const row = db()
     .prepare(
       "select id from email_otps where email = ? and code = ? and purpose = ? and expires_at > ? order by created_at desc limit 1",
     )
     .get(email, code, purpose, now) as { id: string } | undefined;
   if (!row) return false;
-  db.prepare("delete from email_otps where id = ?").run(row.id);
+  db().prepare("delete from email_otps where id = ?").run(row.id);
   return true;
 }
