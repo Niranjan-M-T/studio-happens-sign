@@ -9,8 +9,17 @@ FROM node:22-slim AS base
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
 
+# `npm ci` runs `node-gyp rebuild` for better-sqlite3 rather than using its
+# shipped prebuilt, so the install stages need a compiler. Compiling here is
+# fine (unlike under nix) because this is the same image the app runs on, so
+# the addon links the same glibc. Kept out of the final stage.
+FROM base AS nativebuild
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends python3 make g++ \
+  && rm -rf /var/lib/apt/lists/*
+
 # ── install all dependencies (including dev, needed to build) ──────────────
-FROM base AS deps
+FROM nativebuild AS deps
 COPY package.json package-lock.json ./
 RUN npm ci
 
@@ -25,7 +34,7 @@ ENV NEXT_PUBLIC_APP_URL=$NEXT_PUBLIC_APP_URL
 RUN npm run build
 
 # ── runtime dependencies only ──────────────────────────────────────────────
-FROM base AS proddeps
+FROM nativebuild AS proddeps
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 
